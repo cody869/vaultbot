@@ -683,7 +683,10 @@ function chronoKey(g) {
 // bolded, no team name text. Below that, unplayed matchups split into
 // **Scheduled** (a confident day/time or a forfeit, chronological) and
 // **Not Yet Scheduled** (nothing posted yet, or a post that needs a human
-// to double check).
+// to double check). In weeks 17-18, games with no playoff implications
+// (both teams eliminated or seed-locked; see getScores) get their own
+// **Unscheduled — No Playoff Implications** section instead, since they
+// don't need to be played before the advance.
 export function scoresEmbed({ season, week, games, upcoming = [] }) {
   const e = base(`Scores — Season ${season ?? "?"}, Week ${week ?? "?"}`, ROUTES.schedule);
   if (!games.length && !upcoming.length) return e.setDescription("No games found for that week.");
@@ -701,10 +704,12 @@ export function scoresEmbed({ season, week, games, upcoming = [] }) {
 
   let description = finalLines.length ? finalLines.join("\n") : "_No completed games yet this week._";
 
-  const scheduled = upcoming
+  const live = upcoming.filter((g) => !g.noImpact);
+  const noImpact = upcoming.filter((g) => g.noImpact);
+  const scheduled = live
     .filter((g) => g.status === "scheduled" || g.status === "forfeit")
     .sort((a, b) => chronoKey(a) - chronoKey(b));
-  const notScheduled = upcoming.filter((g) => g.status === "unscheduled" || g.status === "needs_review");
+  const notScheduled = live.filter((g) => g.status === "unscheduled" || g.status === "needs_review");
 
   const matchupLine = (g) => {
     const e1 = teamEmojiByName(g.home);
@@ -717,6 +722,18 @@ export function scoresEmbed({ season, week, games, upcoming = [] }) {
   }
   if (notScheduled.length) {
     description += `\n\n**Not Yet Scheduled**\n${notScheduled.map(matchupLine).join("\n")}`;
+  }
+  if (noImpact.length) {
+    // A time still shows if one was posted anyway; otherwise just the pair.
+    const line = (g) => {
+      const e1 = teamEmojiByName(g.home);
+      const e2 = teamEmojiByName(g.away);
+      return g.status === "scheduled" && g.timeText ? `${e1} vs ${e2} — *${g.timeText}*` : `${e1} vs ${e2}`;
+    };
+    description +=
+      `\n\n**Unscheduled — No Playoff Implications**\n` +
+      `*Both teams are eliminated or locked into their seed, so these don't hold up the advance.*\n` +
+      noImpact.map(line).join("\n");
   }
 
   return e.setDescription(description);

@@ -6,6 +6,7 @@ import { abbrFromName, normalizeAbbr } from "./emoji.js";
 import { TEAMS as TEAM_META } from "./teamLogos.js";
 import { pace, recordRetryAfter } from "./base44Pacer.js";
 import { TEAM_STAT_CATEGORIES, DEFAULT_TEAM_STAT_CATEGORY } from "./teamStatCategories.js";
+import { settledTeams, teamKey } from "./playoffElimination.js";
 
 const APP_ID = process.env.BASE44_APP_ID;
 const SERVER = process.env.BASE44_SERVER_URL || "https://base44.app";
@@ -475,6 +476,19 @@ export async function getScores(week, seasonNumber) {
     .sort((a, b) => b.homeScore + b.awayScore - (a.homeScore + a.awayScore));
 
   const upcoming = await getUpcomingForWeek(wkUnplayed, season, wk);
+
+  // Weeks 17-18: a not-yet-played game where both teams are eliminated or
+  // have their seed locked has no playoff implications -- the same rule the
+  // Vault's Week Central ("No playoff impact") and week-advance announcement
+  // use (playoffElimination.js), so these games don't hold up the advance.
+  // Forfeits keep their own line in the Scheduled section.
+  if (wk === 17 || wk === 18) {
+    const settled = settledTeams(inSeason);
+    for (const g of upcoming) {
+      g.noImpact = g.status !== "forfeit" &&
+        settled.has(teamKey(g.home)) && settled.has(teamKey(g.away));
+    }
+  }
 
   return { season, week: wk, games: wkGames, upcoming };
 }
