@@ -16,7 +16,8 @@
 //   VAULT_PUBLIC_URL     already used by embeds.js for links
 
 import crypto from "node:crypto";
-import { SlashCommandBuilder, MessageFlags } from "discord.js";
+import { SlashCommandBuilder, MessageFlags, AttachmentBuilder } from "discord.js";
+import sharp from "sharp";
 import { list, updateEntity, pollCached } from "./vault.js";
 import { isRateLimited } from "./base44Pacer.js";
 import { withFileLock } from "./fileLock.js";
@@ -146,7 +147,9 @@ export function newsMessage(a) {
   }
 
   // No bare cover URL and no auto-unfurls — the post is plain text with inline
-  // links only. See SUPPRESS_EMBEDS in postArticle().
+  // links only (see SuppressEmbeds in postArticle()). The cover image goes on
+  // the message as an uploaded file instead (coverAttachment), which still
+  // displays with embeds suppressed.
 
   let content = out.join("\n");
 
@@ -160,6 +163,39 @@ export function newsMessage(a) {
   if (mentions.length) content = `${mentions.join(" ")}\n${content}`;
 
   return content.length > 1950 ? `${content.slice(0, 1947)}…` : content;
+}
+
+// --- cover image ----------------------------------------------------------
+
+// Discord's default upload cap is 10 MB; stay well under it.
+const COVER_MAX_BYTES = 8 * 1024 * 1024;
+const COVER_EXTS = new Set(["png", "jpg", "jpeg", "webp", "gif"]);
+
+/**
+ * The article's cover_image_url as an uploaded file, so it shows in the post
+ * even though link embeds are suppressed. Returns null when there's no cover
+ * or it can't be fetched -- the post goes out without it rather than failing.
+ */
+async function coverAttachment(a) {
+  const url = String(a.cover_image_url || "").trim();
+  if (!url) return null;
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    let buf = Buffer.from(await res.arrayBuffer());
+    const type = (res.headers.get("content-type") || "").toLowerCase();
+    let ext = type.startsWith("image/") ? type.slice(6).split(";")[0].trim() : "";
+    if (!COVER_EXTS.has(ext)) ext = (new URL(url).pathname.split(".").pop() || "").toLowerCase();
+    if (!COVER_EXTS.has(ext)) throw new Error(`not an image (${type || "no content-type"})`);
+    if (buf.length > COVER_MAX_BYTES) {
+      buf = await sharp(buf).resize({ width: 1600, withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer();
+      ext = "jpg";
+    }
+    return new AttachmentBuilder(buf, { name: `cover.${ext === "jpeg" ? "jpg" : ext}` });
+  } catch (err) {
+    console.warn(`[NEWS] cover image unavailable for ${a.id}: ${err.message}`);
+    return null;
+  }
 }
 
 // --- posting --------------------------------------------------------------
@@ -205,6 +241,7 @@ async function postArticle(client, a) {
   const token = await claim(a);
   if (!token) return;
 
+  const cover = await coverAttachment(a);
   let msg;
   try {
     msg = await channel.send({
@@ -212,6 +249,8 @@ async function postArticle(client, a) {
       allowedMentions: allowedMentionsFor(a),
       // SuppressEmbeds: no link previews and no image unfurl — plain text + inline links only.
       flags: MessageFlags.SuppressEmbeds,
+      // The cover rides along as an uploaded image, which still shows.
+      ...(cover ? { files: [cover] } : {}),
     });
   } catch (err) {
     // Send failed after we claimed — release the claim so a later tick retries.
@@ -271,10 +310,17 @@ async function postArticle(client, a) {
 async function editArticle(client, a) {
   const channel = await client.channels.fetch(CONTENT_CHANNEL_ID);
   const msg = await channel.messages.fetch(a.discord_message_id);
+  // Cover: replace the attached image with the current one, or remove it if
+  // the article no longer has a cover. If the cover can't be fetched right
+  // now, leave whatever is attached alone rather than stripping it.
+  const hasCover = !!String(a.cover_image_url || "").trim();
+  const cover = hasCover ? await coverAttachment(a) : null;
+  const coverEdit = cover ? { attachments: [], files: [cover] } : !hasCover ? { attachments: [] } : {};
   await msg.edit({
     content: newsMessage(a),
     allowedMentions: { parse: [] },
     flags: MessageFlags.SuppressEmbeds,
+    ...coverEdit,
   });
   await updateEntity(ENTITY, a.id, { discord_sync_hash: syncHash(a) });
   console.log(`[NEWS] updated "${a.title}" (${a.id})`);
