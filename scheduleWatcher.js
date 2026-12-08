@@ -39,6 +39,7 @@ import { abbrFromName } from "./emoji.js";
 import { TEAMS } from "./teamLogos.js";
 import { parseScheduleMessage } from "./scheduleParser.js";
 import { resolveLiveGameByNicknames } from "./adminCommands.js";
+import { nudgeScheduleBoard } from "./scheduleBoard.js";
 
 const CHANNEL_ID = process.env.SCHEDULE_CHANNEL_ID || "468580053865725994";
 const FW_STAFF_CHANNEL_ID = process.env.FW_STAFF_CHANNEL_ID || "951848098588663848";
@@ -363,6 +364,7 @@ async function handleScheduleMessage(message) {
     } else {
       await createEntity("ScheduledGame", payload);
     }
+    nudgeScheduleBoard(); // reflect the new time on the #schedule live board
   } catch (err) {
     console.error(`[SCHEDULE] save failed for message ${message.id}: ${err.message}`);
     // Still react so the poster gets feedback even if the Vault write failed.

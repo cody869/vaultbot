@@ -382,7 +382,7 @@ function isPlayedGame(g) {
 // Game fetch getScores did) rather than re-querying — Game is the single
 // source for both played and upcoming matchups here, there's no separate
 // "Schedule" data source to cross-reference.
-async function getUpcomingForWeek(unplayedGames, season, wk) {
+async function getUpcomingForWeek(unplayedGames, season, wk, scheduledRowsIn = null) {
   if (!unplayedGames.length) return [];
   try {
     // ScheduledGame rows are keyed by season/week/team_a/team_b (see
@@ -394,7 +394,7 @@ async function getUpcomingForWeek(unplayedGames, season, wk) {
     // nickname-only names ("Texans", from the team-emoji lookup) — comparing
     // those two strings directly never matches even when it's the same
     // team, so both sides go through abbrFromName() to normalize first.
-    const scheduledRows = await list("ScheduledGame", {}, { limit: 5000 });
+    const scheduledRows = scheduledRowsIn ?? (await list("ScheduledGame", {}, { limit: 5000 }));
     const byMatchup = new Map();
     for (const r of scheduledRows) {
       if (r.season_number !== season || r.week !== wk) continue;
@@ -444,8 +444,11 @@ async function getUpcomingForWeek(unplayedGames, season, wk) {
 // boundaries, not a mix within one week — so "the current week" is the
 // front line of play, not the last fully-resolved week or the season's
 // max week number).
-export async function getScores(week, seasonNumber) {
-  const games = await list("Game");
+//
+// opts.games / opts.scheduled let a caller that already holds those rows
+// (the #schedule live board, scheduleBoard.js) skip re-reading them.
+export async function getScores(week, seasonNumber, opts = {}) {
+  const games = opts.games ?? (await list("Game"));
   if (!games.length) return { season: null, week: null, games: [], upcoming: [] };
 
   const season =
@@ -475,7 +478,7 @@ export async function getScores(week, seasonNumber) {
     // Final scores first by margin, just for stable ordering.
     .sort((a, b) => b.homeScore + b.awayScore - (a.homeScore + a.awayScore));
 
-  const upcoming = await getUpcomingForWeek(wkUnplayed, season, wk);
+  const upcoming = await getUpcomingForWeek(wkUnplayed, season, wk, opts.scheduled ?? null);
 
   // Weeks 17-18: a not-yet-played game where both teams are eliminated or
   // have their seed locked has no playoff implications -- the same rule the
