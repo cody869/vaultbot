@@ -610,6 +610,25 @@ export async function getTradeBlock(team) {
     });
   }
 
+  // TradeBlock only stores name/position/OVR, so age and dev trait come
+  // from the Player row: by player_id first, then name + team (ids are
+  // re-minted on re-imports, and names aren't unique -- see
+  // lookupPlayerForTrade). Non-fatal: the block still shows without them.
+  try {
+    const players = await getAllPlayers();
+    const byId = new Map(players.map((p) => [p.id, p]));
+    const byName = await getPlayersByNames(
+      filtered.filter((e) => e.entry_type !== "pick" && e.player_fullName).map((e) => e.player_fullName)
+    );
+    filtered = filtered.map((e) => {
+      if (e.entry_type === "pick") return e;
+      const p = byId.get(e.player_id) || lookupPlayerForTrade(byName, e.player_fullName, e.team_name);
+      return p ? { ...e, player_age: p.player_age ?? null, player_devTrait: p.player_devTrait ?? null } : e;
+    });
+  } catch (err) {
+    console.error("[TRADEBLOCK] player lookup failed:", err.message);
+  }
+
   return {
     team: team?.trim() || null,
     entries: filtered.sort((a, b) => (b.player_ovr ?? 0) - (a.player_ovr ?? 0)),

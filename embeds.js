@@ -288,12 +288,15 @@ export function tradeBlockEmbed({ team, entries }) {
       const meta = [
         t.player_position ?? "?",
         t.player_ovr != null ? `${t.player_ovr} OVR` : null,
+        t.player_age != null ? `${t.player_age} yrs` : null,
         t.trade_value != null ? `TV ${t.trade_value}` : null,
       ]
         .filter(Boolean)
         .join(" · ");
+      // Dev trait icon (same emoji as the /player card); omitted when unknown.
+      const dev = t.player_devTrait != null ? `${devEmoji(t.player_devTrait)} ` : "";
       // Angle brackets stop Discord unfurling a preview for each link.
-      lines.push(`> [**${t.player_fullName}**](<${url}>) — ${meta}`);
+      lines.push(`> ${dev}[**${t.player_fullName}**](<${url}>) — ${meta}`);
       shown++;
     }
 
