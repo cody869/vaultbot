@@ -844,10 +844,28 @@ client.on(Events.InteractionCreate, async (interaction) => {
         break;
       }
       case "tradeblock": {
-        const team = interaction.options.getString("team") ?? undefined;
+        const typed = interaction.options.getString("team")?.trim() || null;
+        let team;
+        let ownTeam = false;
+        if (typed && typed.toLowerCase() === "all") {
+          team = undefined; // whole league
+        } else if (typed) {
+          team = typed;
+        } else {
+          // No team named: owners almost always want their own block, so
+          // default to the caller's linked team (same lookup as /team). Not
+          // linked, or no team assigned -> the whole league, as before.
+          const member = await getMemberByDiscordId(interaction.user.id).catch(() => null);
+          if (member?.team_name) {
+            team = member.team_name;
+            ownTeam = true;
+          }
+        }
         const data = await getTradeBlock(team);
-        // If a team was requested but nothing matched, show available teams.
-        if (team && !data.entries.length) {
+        // If a team was typed but nothing matched, show available teams. Your
+        // own empty block falls through to tradeBlockEmbed's "nothing on the
+        // block" message instead.
+        if (team && !ownTeam && !data.entries.length) {
           const teams = await getTradeBlockTeams();
           await interaction.editReply({
             embeds: [tradeBlockNoTeamEmbed(team, teams)],
@@ -855,7 +873,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
           break;
         }
         // tradeBlockEmbed returns a full message payload (markdown content).
-        await interaction.editReply(tradeBlockEmbed(data));
+        await interaction.editReply(tradeBlockEmbed({ ...data, ownTeam }));
         break;
       }
       case "trades": {

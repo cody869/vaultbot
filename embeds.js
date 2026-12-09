@@ -229,7 +229,7 @@ export function powerRankingsEmbed({ week, rows }) {
 
 // Trade block — plain markdown message matching the /player card style.
 // Returns a message payload; pass it straight to editReply.
-export function tradeBlockEmbed({ team, entries }) {
+export function tradeBlockEmbed({ team, entries, ownTeam = false }) {
   const out = [];
 
   if (team) {
@@ -247,6 +247,7 @@ export function tradeBlockEmbed({ team, entries }) {
         : "Nothing on the block right now."
     );
     out.push("");
+    if (ownTeam) out.push("-# Your team · `/tradeblock team:all` for the whole league");
     out.push(`-# [View on XCFL Vault](<${routeUrl(ROUTES.tradeBlock)}>)`);
     return { content: out.join("\n"), embeds: [], components: [] };
   }
@@ -323,6 +324,7 @@ export function tradeBlockEmbed({ team, entries }) {
   }
 
   out.push("");
+  if (ownTeam) out.push("-# Your team · `/tradeblock team:all` for the whole league");
   out.push(`-# [View the full trade block](<${routeUrl(ROUTES.tradeBlock)}>)`);
 
   let content = out.join("\n");

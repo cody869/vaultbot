@@ -181,11 +181,11 @@ export const commands = [
 
   new SlashCommandBuilder()
     .setName("tradeblock")
-    .setDescription("Show players and picks on the trade block")
+    .setDescription("Show players and picks on the trade block (defaults to your own team)")
     .addStringOption((o) =>
       o
         .setName("team")
-        .setDescription("Filter to one team (name or abbreviation)")
+        .setDescription("A team's name or abbreviation, or \"all\" for the whole league (default: your team)")
     ),
 
   new SlashCommandBuilder()
