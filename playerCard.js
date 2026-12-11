@@ -33,7 +33,7 @@ const M26_PORTRAIT = (id) => `https://ratings-images-prod.pulse.ea.com/madden-nf
 
 // EA portraits are head-and-shoulders cut-outs already framed by the face
 // crop, so they need far less zoom than the prospect portraits.
-const PORTRAIT_FRAMING = { scale: 1.05, originY: 0.5, dy: 0.06 };
+export const PORTRAIT_FRAMING = { scale: 1.05, originY: 0.5, dy: 0.06 };
 
 const DEV_TRAITS = {
   xfactor: { label: 'X-Factor', color: '#F87171' },
@@ -67,7 +67,8 @@ function heightText(h) {
   return String(h);
 }
 
-async function loadPortrait(portraitId) {
+/** EA portrait for a portraitId as a PNG data URI (M27 face crop, then M26), or null. */
+export async function loadPortrait(portraitId) {
   if (!portraitId) return null;
   const id = String(portraitId).trim();
   for (const url of [M27_PORTRAIT(id), M26_PORTRAIT(id)]) {

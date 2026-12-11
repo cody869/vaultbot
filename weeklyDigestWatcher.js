@@ -40,6 +40,8 @@ import { AttachmentBuilder } from "discord.js";
 import { list, updateEntity, pollCached } from "./vault.js";
 import { isRateLimited } from "./base44Pacer.js";
 import { renderWeeklyDigestCard } from "./weeklyDigestCard.js";
+import { renderDigestFrontPage } from "./digestFrontPage.js";
+import { buildDigestModel } from "./digestData.js";
 import { withFileLock } from "./fileLock.js";
 
 const ENTITY = "WeeklyDigest";
@@ -79,6 +81,10 @@ async function postDigest(client, d) {
   // Take the lock BEFORE rendering/sending. If we don't win it, do nothing.
   const token = await claim(d);
   if (!token) return;
+
+  // Weekly recaps get the Front Page card (digestFrontPage.js); season
+  // recaps keep the original card below.
+  if (d.recap_type !== "season") return postFrontPage(channel, d);
 
   let openLines = [];
   try {
@@ -172,6 +178,12 @@ async function postDigest(client, d) {
     throw err;
   }
 
+  await stampPosted(d, msg);
+
+  console.log(`[DIGEST] posted "${d.headline}" (week ${d.week}, ${d.id}) → ${msg.id}`);
+}
+
+async function stampPosted(d, msg) {
   const finalUpdate = {
     discord_message_id: msg.id,
     posted_to_discord: true,
@@ -192,7 +204,19 @@ async function postDigest(client, d) {
     // never reposts.
     console.error(`[DIGEST] could not persist post flags for ${d.id}; left claim token to prevent a repost`);
   }
+}
 
+async function postFrontPage(channel, d) {
+  let msg;
+  try {
+    const png = await renderDigestFrontPage(await buildDigestModel(d));
+    const filename = `weekly-digest-${d.season_number ?? "x"}-wk${d.week ?? "x"}.png`;
+    msg = await channel.send({ files: [new AttachmentBuilder(png, { name: filename })] });
+  } catch (err) {
+    await updateEntity(ENTITY, d.id, { discord_message_id: "" }).catch(() => {});
+    throw err;
+  }
+  await stampPosted(d, msg);
   console.log(`[DIGEST] posted "${d.headline}" (week ${d.week}, ${d.id}) → ${msg.id}`);
 }
 

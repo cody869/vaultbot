@@ -132,3 +132,41 @@ function computeRace(rec, totalGames) {
   }
   return { eliminated: out, locked };
 }
+
+// ---------------------------------------------------------------------------
+// BOT-ONLY ADDITION (not in the app's copy). Everything above is verbatim from
+// the app; this export only re-derives, with the same rule, the per-team flags
+// the weekly digest's seed race shows. If the app's rule changes, update the
+// copy above and this together.
+
+/**
+ * @param games every Game row of the season
+ * @returns {{ eliminated: Set<string>, clinchedBerth: Set<string>,
+ *            clinchedDivision: Set<string>, locked: Set<string> }} team keys (teamKey)
+ */
+export function raceStatus(games, totalGames = REGULAR_SEASON_GAMES) {
+  const rec = standings(games);
+  const { eliminated, locked } = computeRace(rec, totalGames);
+  const team = (k) => {
+    const r = rec[k];
+    const played = r.w + r.l + r.t;
+    const points = 2 * r.w + r.t;
+    return { key: k, points, maxPoints: points + 2 * Math.max(0, totalGames - played) };
+  };
+  const clinchedBerth = new Set();
+  const clinchedDivision = new Set();
+  for (const conf of ['AFC', 'NFC']) {
+    const divs = Object.entries(DIVISIONS).filter(([d]) => d.startsWith(conf)).map(([, keys]) => keys.map(team));
+    const all = divs.flat();
+    for (const t of all) {
+      const div = divs.find((d) => d.some((x) => x.key === t.key));
+      const rivals = div.filter((x) => x.key !== t.key);
+      const clinchedDiv = rivals.every((r) => t.points > r.maxPoints);
+      const canMatch = all.filter((x) => x.key !== t.key && x.maxPoints >= t.points).length;
+      if (clinchedDiv) clinchedDivision.add(t.key);
+      if (clinchedDiv || canMatch < 7) clinchedBerth.add(t.key);
+    }
+  }
+  return { eliminated, clinchedBerth, clinchedDivision, locked };
+}
+
