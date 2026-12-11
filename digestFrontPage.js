@@ -146,10 +146,10 @@ function players(m) {
   return section('Players of the week', div({ justifyContent: 'space-between', width: INNER }, list.map(([k, p]) => potwCard(p, k, w))));
 }
 
-function leaders(m) {
+function leaders(m, title = 'Stat leaders') {
   if (!m.leaders?.length) return null;
   const w = Math.floor(INNER / m.leaders.length) - 8;
-  return section('Stat leaders', div({ justifyContent: 'space-between', width: INNER }, m.leaders.map((s) => div({ flexDirection: 'column', width: w }, [
+  return section(title, div({ justifyContent: 'space-between', width: INNER }, m.leaders.map((s) => div({ flexDirection: 'column', width: w }, [
     label(s.category, { fontSize: 11 }),
     div({ alignItems: 'center', marginTop: 6 }, [logo(s.team, 22), txt(s.name, { fontSize: 16, color: C.text, marginLeft: 6 })]),
     txt(s.statLine, { fontFamily: 'Anton', fontSize: 20, color: C.text, marginTop: 4 }),
@@ -263,40 +263,30 @@ function nextWeek(m) {
   ]));
 }
 
-function facts(m) {
+function facts(m, title = 'Around the league') {
   if (!m.facts?.length) return null;
   const chip = (f) => div({ fontSize: 12, color: f.color || C.sub, border: `1px solid ${hexA(f.color || C.sub, 0.5)}`, padding: '3px 8px', borderRadius: 4, marginRight: 6, marginBottom: 6 }, f.text);
-  return section('Around the league', div({ flexWrap: 'wrap', width: INNER }, m.facts.map(chip)), { paddingBottom: 18 });
+  return section(title, div({ flexWrap: 'wrap', width: INNER }, m.facts.map(chip)), { paddingBottom: 18 });
 }
 
 // --- render -------------------------------------------------------------------------
 
-/**
- * @param {object} m  model from digestData.js buildDigestModel()
- * @returns {Promise<Buffer>} PNG, 1800 px wide, as tall as its content
- */
-export async function renderDigestFrontPage(m) {
-  const fonts = await loadFonts();
-  const teams = [
+function teamsIn(m) {
+  return [
     m.topGame?.home, m.topGame?.away,
     ...(m.games || []).flatMap((g) => [g.home, g.away]),
     m.potw?.offense?.team, m.potw?.defense?.team,
     ...(m.leaders || []).map((s) => s.team),
     m.spotlight?.team, m.nextGame?.home, m.nextGame?.away,
+    ...(m.awards || []).map((a) => a.team),
+    m.champion?.team,
     ...(m.picture?.conferences || []).flatMap((c) => [...(c.seeds || []), ...(c.hunt || []), ...(c.divisions || []).map((d) => d.leader)].map((r) => r.abbr)),
     ...(m.picture?.rounds || []).flatMap((r) => r.games.flatMap((g) => [g.home, g.away])),
   ].filter(Boolean);
-  await loadLogos(teams);
+}
 
-  // Headshot medallions, team-colour glow (same framing as the /player card).
-  for (const p of [m.potw?.offense, m.potw?.defense].filter(Boolean)) {
-    p.medallion = p.photo ? await renderMedallion(p.photo, teamColor(p.team), p.name, fonts, PORTRAIT_FRAMING) : null;
-  }
-
-  const tree = div({ width: W, flexDirection: 'column', background: C.bg, fontFamily: 'Barlow', border: `3px solid ${C.gold}` }, [
-    hero(m), scoreboard(m), players(m), leaders(m), middleRow(m), nextWeek(m), facts(m),
-  ]);
-
+async function toPng(children, fonts) {
+  const tree = div({ width: W, flexDirection: 'column', background: C.bg, fontFamily: 'Barlow', border: `3px solid ${C.gold}` }, children);
   const svg = await satori(tree, { width: W, height: 4000, fonts });
   const png = new Resvg(svg, { fitTo: { mode: 'width', value: W * 2 } }).render().asPng();
   // Trim the transparent canvas below the content.
@@ -306,4 +296,98 @@ export async function renderDigestFrontPage(m) {
     for (let x = 0; x < info.width; x += 3) if (data[(last * info.width + x) * info.channels + 3] > 0) break outer;
   }
   return sharp(png).extract({ left: 0, top: 0, width: info.width, height: last + 1 }).png().toBuffer();
+}
+
+/**
+ * @param {object} m  model from digestData.js buildDigestModel()
+ * @returns {Promise<Buffer>} PNG, 1800 px wide, as tall as its content
+ */
+export async function renderDigestFrontPage(m) {
+  const fonts = await loadFonts();
+  await loadLogos(teamsIn(m));
+  // Headshot medallions, team-colour glow (same framing as the /player card).
+  for (const p of [m.potw?.offense, m.potw?.defense].filter(Boolean)) {
+    p.medallion = p.photo ? await renderMedallion(p.photo, teamColor(p.team), p.name, fonts, PORTRAIT_FRAMING) : null;
+  }
+  return toPng([hero(m), scoreboard(m), players(m), leaders(m), middleRow(m), nextWeek(m), facts(m)], fonts);
+}
+
+// --- season recap ------------------------------------------------------------------
+
+function seasonHero(m) {
+  const ch = m.champion;
+  const col = ch ? teamColor(ch.team) : C.gold;
+  const sb = m.superBowl;
+  return div({ position: 'relative', flexDirection: 'column', padding: `28px ${P}px 26px`, overflow: 'hidden', background: `linear-gradient(135deg, ${hexA(col, 0.9)} 0%, ${C.bg} 65%)` }, [
+    ch ? logo(ch.team, 380, { position: 'absolute', right: -60, top: -40, opacity: 0.1 }) : null,
+    div({ justifyContent: 'space-between', alignItems: 'flex-start' }, [
+      div({ flexDirection: 'column', width: sb ? 560 : INNER }, [
+        label(`Season ${m.season} · Season recap`, { color: '#E9D9A8' }),
+        txt(m.headline, { fontFamily: 'Anton', fontSize: 48, color: C.text, marginTop: 8, lineHeight: 1.05 }),
+        m.summary ? txt(m.summary, { fontSize: 16, color: '#D7DCE4', marginTop: 12, lineHeight: 1.35 }) : null,
+      ]),
+      sb ? div({ flexDirection: 'column', alignItems: 'center', width: 240, background: 'rgba(0,0,0,0.35)', borderRadius: 12, padding: '14px 12px', border: `1px solid ${hexA(C.gold, 0.5)}` }, [
+        label('Super Bowl', { fontSize: 11 }),
+        div({ alignItems: 'center', marginTop: 10 }, [
+          div({ flexDirection: 'column', alignItems: 'center', width: 70 }, [logo(sb.away, 56), txt(sb.awayOwner || sb.away, { fontSize: 11, color: C.sub, marginTop: 4 })]),
+          div({ flexDirection: 'column', alignItems: 'center', margin: '0 8px' }, [
+            txt(`${sb.as}-${sb.hs}`, { fontFamily: 'Anton', fontSize: 40, color: C.text }),
+            txt('FINAL', { fontSize: 10, color: C.sub, letterSpacing: 2 }),
+          ]),
+          div({ flexDirection: 'column', alignItems: 'center', width: 70 }, [logo(sb.home, 56), txt(sb.homeOwner || sb.home, { fontSize: 11, color: C.sub, marginTop: 4 })]),
+        ]),
+      ]) : null,
+    ]),
+  ]);
+}
+
+function awardCard(a, w) {
+  const col = teamColor(a.team);
+  return div({ width: w, height: 168, borderRadius: 12, overflow: 'hidden', position: 'relative', flexDirection: 'column', padding: '14px 14px',
+    background: `linear-gradient(150deg, ${hexA(col, a.featured ? 0.7 : 0.45)} 0%, ${C.panel} 75%)`, border: `1px solid ${a.featured ? C.gold : hexA(col, 0.5)}` }, [
+    a.medallion
+      ? img(a.medallion, 84, 84, { position: 'absolute', right: 10, bottom: 10, borderRadius: 42, border: `2px solid ${hexA(col, 0.9)}` })
+      : logo(a.team, 96, { position: 'absolute', right: -8, bottom: -8, opacity: 0.3 }),
+    label(a.title, { fontSize: 11 }),
+    txt(a.name, { fontFamily: 'Anton', fontSize: 24, color: C.text, marginTop: 8, lineHeight: 1.05, width: a.medallion ? w - 120 : w - 28 }),
+    div({ alignItems: 'center', marginTop: 8, width: a.medallion ? w - 120 : w - 28 }, [logo(a.team, 18), txt(a.sub, { fontSize: 13, color: C.sub, marginLeft: 6, flex: 1 })]),
+  ]);
+}
+
+function awards(m) {
+  if (!m.awards?.length) return null;
+  const cols = Math.min(4, m.awards.length);
+  const gap = 12;
+  const w = Math.floor((INNER - gap * (cols - 1)) / cols);
+  return section('Season awards', div({ flexWrap: 'wrap', width: INNER }, m.awards.map((a, i) =>
+    div({ marginBottom: gap, marginRight: (i + 1) % cols === 0 ? 0 : gap }, [awardCard(a, w)]))));
+}
+
+function storylines(m) {
+  if (!m.storylines?.length) return null;
+  return section('Storylines', div({ flexDirection: 'column', width: INNER }, m.storylines.map((t) =>
+    div({ marginBottom: 8, alignItems: 'flex-start' }, [txt('•', { color: C.gold, fontSize: 16, width: 18 }), txt(t, { fontSize: 16, color: C.text, lineHeight: 1.35, flex: 1 })]))));
+}
+
+/**
+ * @param {object} m  model from digestData.js buildSeasonModel()
+ * @returns {Promise<Buffer>} PNG, 1800 px wide
+ */
+export async function renderSeasonFrontPage(m) {
+  const fonts = await loadFonts();
+  await loadLogos(teamsIn(m));
+  for (const a of m.awards || []) {
+    a.medallion = a.photo ? await renderMedallion(a.photo, teamColor(a.team), a.name, fonts, PORTRAIT_FRAMING) : null;
+  }
+  // Full bracket in two columns: early rounds left, conference + Super Bowl right.
+  let bracketSection = null;
+  if (m.picture?.rounds?.length) {
+    const colW = Math.floor((INNER - 24) / 2);
+    const left = m.picture.rounds.filter((r) => /Wild|Divisional/.test(r.name));
+    const right = m.picture.rounds.filter((r) => !left.includes(r));
+    bracketSection = section('Playoff bracket', div({ justifyContent: 'space-between', width: INNER }, [
+      bracket({ rounds: left }, colW), right.length ? bracket({ rounds: right }, colW) : null,
+    ]));
+  }
+  return toPng([seasonHero(m), awards(m), leaders(m, 'Season leaders'), bracketSection, storylines(m), facts(m, 'Season by the numbers')], fonts);
 }

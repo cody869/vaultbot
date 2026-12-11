@@ -40,8 +40,8 @@ import { AttachmentBuilder } from "discord.js";
 import { list, updateEntity, pollCached } from "./vault.js";
 import { isRateLimited } from "./base44Pacer.js";
 import { renderWeeklyDigestCard } from "./weeklyDigestCard.js";
-import { renderDigestFrontPage } from "./digestFrontPage.js";
-import { buildDigestModel } from "./digestData.js";
+import { renderDigestFrontPage, renderSeasonFrontPage } from "./digestFrontPage.js";
+import { buildDigestModel, buildSeasonModel } from "./digestData.js";
 import { withFileLock } from "./fileLock.js";
 
 const ENTITY = "WeeklyDigest";
@@ -82,9 +82,15 @@ async function postDigest(client, d) {
   const token = await claim(d);
   if (!token) return;
 
-  // Weekly recaps get the Front Page card (digestFrontPage.js); season
-  // recaps keep the original card below.
-  if (d.recap_type !== "season") return postFrontPage(channel, d);
+  // Weekly and season recaps both get the Front Page cards
+  // (digestFrontPage.js). The original card below is only the fallback if
+  // a Front Page render fails.
+  try {
+    return await postFrontPage(channel, d);
+  } catch (err) {
+    if (err.noFallback) throw err;
+    console.error(`[DIGEST] front page failed for ${d.id}, falling back to the classic card: ${err.message}`);
+  }
 
   let openLines = [];
   try {
@@ -209,13 +215,21 @@ async function stampPosted(d, msg) {
 }
 
 async function postFrontPage(channel, d) {
+  // Render first: a render failure throws before anything is sent, so the
+  // caller can fall back to the classic card without double-posting.
+  const png = d.recap_type === "season"
+    ? await renderSeasonFrontPage(await buildSeasonModel(d))
+    : await renderDigestFrontPage(await buildDigestModel(d));
+  const filename = d.recap_type === "season"
+    ? `season-recap-${d.season_number ?? "x"}.png`
+    : `weekly-digest-${d.season_number ?? "x"}-wk${d.week ?? "x"}.png`;
   let msg;
   try {
-    const png = await renderDigestFrontPage(await buildDigestModel(d));
-    const filename = `weekly-digest-${d.season_number ?? "x"}-wk${d.week ?? "x"}.png`;
     msg = await channel.send({ files: [new AttachmentBuilder(png, { name: filename })] });
   } catch (err) {
     await updateEntity(ENTITY, d.id, { discord_message_id: "" }).catch(() => {});
+    // Sent-or-not is unknown here; don't fall back to a second card.
+    err.noFallback = true;
     throw err;
   }
   await stampPosted(d, msg);

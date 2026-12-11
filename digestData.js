@@ -276,3 +276,80 @@ export async function buildDigestModel(d) {
     facts: factChips(d, vegasLeader),
   };
 }
+
+// --- season recap -----------------------------------------------------------------
+
+// "— rtg" and the like: stat-line parts with no value are dropped.
+const cleanStat = (s) => String(s || '').split(',').map((x) => x.trim()).filter((x) => x && !/^[—–-]\s/.test(x)).join(', ');
+
+/** @param d a WeeklyDigest record with recap_type "season" */
+export async function buildSeasonModel(d) {
+  const season = d.season_number;
+  const a = d.season_awards || {};
+
+  const [allGames, members, seeds, vegasLeader] = await Promise.all([
+    safe('games', () => pollCached('vegas:games', 55_000, () => list('Game')), []),
+    safe('members', () => getLeagueMembers(), []),
+    safe('seeds', () => maddenSeeds(season), {}),
+    safe('vegas leader', () => getVegasLeader(), null),
+  ]);
+  const games = allGames.filter((g) => g.season_number === season);
+  const ownerOf = {};
+  for (const m of members) {
+    const t = abbr(m.team_name);
+    if (t) ownerOf[t] = memberDisplayName(m);
+  }
+
+  const sbGame = games.find((g) => g.week === 23 && isPlayed(g) && abbr(g.homeTeam) && abbr(g.awayTeam));
+  const superBowl = sbGame ? {
+    home: abbr(sbGame.homeTeam), away: abbr(sbGame.awayTeam), hs: sbGame.user1_score || 0, as: sbGame.user2_score || 0,
+    homeOwner: ownerOf[abbr(sbGame.homeTeam)], awayOwner: ownerOf[abbr(sbGame.awayTeam)],
+  } : null;
+
+  const champTeam = abbr(a.champion_team) || (superBowl ? (superBowl.hs > superBowl.as ? superBowl.home : superBowl.away) : null);
+  const champion = champTeam ? { team: champTeam, owner: a.champion_username || ownerOf[champTeam] } : null;
+
+  // Award cards: champion first, then whatever the app filled in.
+  const awards = [];
+  const team = (n) => TEAMS[abbr(n)]?.name || n || '';
+  if (champion) awards.push({ title: 'Champion', name: champion.owner || team(a.champion_team), team: champTeam, sub: team(a.champion_team), featured: true });
+  if (a.runner_up_team) awards.push({ title: 'Runner-up', name: a.runner_up_username || team(a.runner_up_team), team: abbr(a.runner_up_team), sub: team(a.runner_up_team) });
+  const players = [['MVP', 'mvp'], ['Offensive POY', 'opoy'], ['Defensive POY', 'dpoy'], ['Offensive ROY', 'oroy'], ['Defensive ROY', 'droy']]
+    .filter(([, k]) => a[`${k}_player`]);
+  const map = await safe('award players', () => getPlayersByNames(players.map(([, k]) => a[`${k}_player`])), new Map());
+  for (const [title, k] of players) {
+    const name = a[`${k}_player`], t = a[`${k}_team`];
+    const row = lookupPlayerForTrade(map, name, t);
+    const photo = row?.portraitId ? await safe(`portrait ${name}`, () => loadPortrait(row.portraitId), null) : null;
+    awards.push({ title, name, team: abbr(t), sub: [row?.position, ownerOf[abbr(t)]].filter(Boolean).join(' · ') || team(t), photo });
+  }
+  if (a.coty_username) awards.push({ title: 'Coach of the Year', name: a.coty_username, team: abbr(a.coty_team), sub: team(a.coty_team) });
+
+  const LEADER_CAT = { passing: 'Passing', rushing: 'Rushing', receiving: 'Receiving', defense: 'Defense' };
+  const leaders = (d.stat_leaders || []).filter((s) => s.player_fullName).map((s) => ({
+    category: LEADER_CAT[String(s.category).toLowerCase()] || s.category, name: s.player_fullName, team: abbr(s.team_name), statLine: cleanStat(s.stat_line),
+  }));
+
+  // Season numbers: game of the season, best record, trades, dev upgrades, Vegas.
+  const facts = [];
+  const tg = d.top_game;
+  if (tg && abbr(tg.home_team) && abbr(tg.away_team)) {
+    facts.push({ text: `Game of the season: ${abbr(tg.away_team)} ${tg.away_score} @ ${abbr(tg.home_team)} ${tg.home_score}`, color: '#D4A843' });
+  }
+  if (games.length) {
+    const rec = Object.values(records(games, 18)).filter((r) => r.w + r.l + r.t > 0).sort(byRecord);
+    const best = rec[0];
+    if (best) facts.push({ text: `Best record: ${best.abbr} ${best.w}-${best.l}${best.t ? `-${best.t}` : ''}`, color: '#4ADE80' });
+  }
+  if (d.trades_count) facts.push({ text: `${d.trades_count} trades approved`, color: '#4ADE80' });
+  const dev = (d.player_dev_upgrades || []).length;
+  if (dev) facts.push({ text: `${dev} dev upgrades`, color: '#C084FC' });
+  if (d.suspensions_count) facts.push({ text: `${d.suspensions_count} suspensions`, color: '#F87171' });
+  if (vegasLeader) facts.push({ text: `Vegas leader: ${vegasLeader.name} ($${Math.round(vegasLeader.balance).toLocaleString('en-US')})`, color: '#D4A843' });
+
+  return {
+    season, headline: d.headline, summary: d.summary, champion, superBowl, awards, leaders,
+    picture: games.length ? bracketPicture(games, season, 23, seeds) : null,
+    storylines: (d.storylines || []).slice(0, 5), facts,
+  };
+}
