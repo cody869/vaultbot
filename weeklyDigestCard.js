@@ -122,8 +122,8 @@ const SUMMARY_LH = 26;
 const GAME_CHIP_H = 42;
 const LOGO_SIZE = 460;
 
-function buildHeader({ week, seasonNumber, headline, summary, topGame, homeTeam, homeLogo }) {
-  const meta = [seasonNumber != null && `SEASON ${seasonNumber}`, week != null && `WEEK ${week}`]
+function buildHeader({ week, seasonNumber, headline, summary, topGame, homeTeam, homeLogo, isSeasonRecap }) {
+  const meta = [seasonNumber != null && `SEASON ${seasonNumber}`, isSeasonRecap ? 'SEASON RECAP' : week != null && `WEEK ${week}`]
     .filter(Boolean)
     .join(' · ');
   const headlineLines = wrapLines(headline, { fontSize: HEADLINE_FONT, charWidthRatio: ANTON_CHAR_WIDTH_RATIO, maxLines: 2 });
@@ -572,7 +572,7 @@ function buildNextGameSection(nextGame, awayLogo, homeLogo) {
  * @returns {Promise<Buffer>} PNG bytes
  */
 async function renderWeeklyDigestCard(d) {
-  const { week, seasonNumber, headline, summary, topGame, statLeaders, storylines, devUpgrades, nextGame, vegasLines } = d;
+  const { week, seasonNumber, headline, summary, topGame, statLeaders, storylines, devUpgrades, nextGame, vegasLines, headerTeam, isSeasonRecap } = d;
   const hasTopGame = !!(topGame && topGame.homeTeam && topGame.awayTeam);
   const hasStrip = Array.isArray(statLeaders) && statLeaders.length > 0;
   const hasStorylines = Array.isArray(storylines) && storylines.length > 0;
@@ -583,6 +583,13 @@ async function renderWeeklyDigestCard(d) {
   const home = hasTopGame ? resolveTeam(topGame.homeTeam) : null;
   const away = hasTopGame ? resolveTeam(topGame.awayTeam) : null;
   const nextHome = hasNextGame ? resolveTeam(nextGame.homeTeam) : null;
+  // The header's logo + colour wash: the team the post is about (the champion
+  // on a season recap), else the top game's WINNER -- not simply its home
+  // team, which put the losing Bengals on the S87 recap.
+  const topWinner = hasTopGame
+    ? ((Number(topGame.awayScore) || 0) > (Number(topGame.homeScore) || 0) ? away : home)
+    : null;
+  const headerSide = (headerTeam && resolveTeam(headerTeam).logoUrl ? resolveTeam(headerTeam) : null) || topWinner;
   const nextAway = hasNextGame ? resolveTeam(nextGame.awayTeam) : null;
 
   const devShown = hasDev ? devUpgrades.slice(0, DEV_MAX_SHOWN) : [];
@@ -593,7 +600,7 @@ async function renderWeeklyDigestCard(d) {
 
   const [fonts, homeLogo, nextAwayLogo, nextHomeLogo, devImagePairs] = await Promise.all([
     loadFonts(),
-    home?.logoUrl ? loadLogoDataUri(home.logoUrl).catch(() => null) : Promise.resolve(null),
+    headerSide?.logoUrl ? loadLogoDataUri(headerSide.logoUrl).catch(() => null) : Promise.resolve(null),
     nextAway?.logoUrl ? loadLogoDataUri(nextAway.logoUrl).catch(() => null) : Promise.resolve(null),
     nextHome?.logoUrl ? loadLogoDataUri(nextHome.logoUrl).catch(() => null) : Promise.resolve(null),
     Promise.all(devImageJobs.map(async ([key, url]) => [key, await loadLogoDataUri(url).catch(() => null)])),
@@ -604,7 +611,7 @@ async function renderWeeklyDigestCard(d) {
   sections.push(buildHeader({
     week, seasonNumber, headline, summary,
     topGame: hasTopGame ? { ...topGame, awayAbbr: away.abbr, homeAbbr: home.abbr } : null,
-    homeTeam: home, homeLogo,
+    homeTeam: headerSide, homeLogo, isSeasonRecap,
   }));
   if (hasStrip) sections.push(buildStatLeadersStrip(statLeaders.map((s) => ({
     category: s.category, playerFullName: s.playerFullName, teamName: s.teamName, statLine: s.statLine,

@@ -125,6 +125,8 @@ async function postDigest(client, d) {
   try {
     const png = await renderWeeklyDigestCard({
       week: d.week,
+      isSeasonRecap: d.recap_type === "season",
+      headerTeam: d.season_awards?.champion_team || null,
       seasonNumber: d.season_number,
       headline: d.headline,
       summary: d.summary,
