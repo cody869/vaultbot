@@ -18,7 +18,7 @@ import { loadFonts, loadLogoDataUri } from './cardKit.js';
 import { TEAMS, getTeam } from './teamLogos.js';
 import { normalizeAbbr, abbrFromName } from './emoji.js';
 import {
-  fmtMoney, ALL_RATINGS, relevantRatings, weeklyStatLine, seasonStatLines,
+  fmtMoney, fullRatings, blockingRatings, relevantRatings, weeklyStatLine, seasonStatLines,
 } from './embeds.js';
 import {
   parseHex, toHex, FALLBACK_ACCENT, visibleAccent, renderMedallion, nameBlock, pill, badge, headerRow,
@@ -114,10 +114,16 @@ function overviewBody(p) {
 }
 
 function ratingsBody(p) {
-  const pairs = ALL_RATINGS.filter(([, k]) => p[k] != null);
-  return [section('Full Ratings', pairs.length
+  const pairs = fullRatings(p);
+  const out = [section('Full Ratings', pairs.length
     ? barGrid(pairs.map(([label, k]) => barRow(label, Number(p[k]), p[k])))
     : muted('No ratings on file.'))];
+  // TE only: the blocking group gets its own section under Full Ratings.
+  const blocking = blockingRatings(p);
+  if (blocking.length) {
+    out.push(section('Blocking', barGrid(blocking.map(([label, k]) => barRow(label, Number(p[k]), p[k])))));
+  }
+  return out;
 }
 
 // A label column on the left, one or more lines of text on the right.

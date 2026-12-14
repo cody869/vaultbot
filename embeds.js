@@ -381,13 +381,27 @@ export const ALL_RATINGS = [
   ["Kick Acc", "kickAcc"], ["Play Recog", "playRecog"], ["Jump", "jmp"],
 ];
 
+// Detailed blocking ratings. Every Player row carries them, but they only
+// mean something for linemen, so they're added for OL only (see
+// fullRatings) rather than to ALL_RATINGS, which would pad every card.
+export const BLOCK_DETAIL_RATINGS = [
+  ["PB Power", "passBlockPwr"], ["PB Finesse", "passBlockFin"],
+  ["RB Power", "runBlockPwr"], ["RB Finesse", "runBlockFin"],
+  ["Impact Block", "impactBlock"], ["Lead Block", "leadBlock"],
+];
+
+// key -> label for every rating the bot knows how to show.
+const RATING_LABELS = Object.fromEntries(
+  [...ALL_RATINGS, ...BLOCK_DETAIL_RATINGS].map(([l, k]) => [k, l])
+);
+
 // Which rating keys matter for each position group, in display order.
 const POSITION_RATINGS = {
   QB: ["throwPower", "shortAcc", "midAcc", "deepAcc", "awa", "playRecog", "spd", "acc", "agi", "breakTackle", "str", "inj"],
-  RB: ["spd", "acc", "agi", "changeOfDir", "carry", "ballCarryVision", "breakTackle", "trucking", "stiffArm", "jukeMove", "spinMove", "catch", "str", "awa", "inj"],
+  RB: ["spd", "acc", "agi", "changeOfDir", "carry", "ballCarryVision", "breakTackle", "trucking", "stiffArm", "jukeMove", "spinMove", "catch", "leadBlock", "str", "awa", "inj"],
   WR: ["spd", "acc", "agi", "changeOfDir", "catch", "specCatch", "release", "shortRouteRun", "jukeMove", "carry", "jmp", "breakTackle", "awa", "inj"],
-  TE: ["spd", "acc", "agi", "catch", "specCatch", "release", "shortRouteRun", "runBlock", "passBlock", "str", "breakTackle", "jmp", "awa", "inj"],
-  OL: ["passBlock", "runBlock", "str", "awa", "playRecog", "acc", "agi", "spd", "inj"],
+  TE: ["spd", "acc", "agi", "catch", "specCatch", "release", "shortRouteRun", "passBlock", "runBlock", "impactBlock", "leadBlock", "str", "breakTackle", "jmp", "awa", "inj"],
+  OL: ["passBlock", "runBlock", "passBlockPwr", "runBlockPwr", "passBlockFin", "runBlockFin", "impactBlock", "leadBlock", "str", "awa", "playRecog", "acc", "agi", "spd", "inj"],
   DL: ["blockShed", "powerMoves", "finesseMoves", "tackle", "pursuit", "hitPower", "str", "spd", "acc", "agi", "playRecog", "awa", "inj"],
   LB: ["tackle", "hitPower", "pursuit", "blockShed", "powerMoves", "finesseMoves", "manCoverage", "zoneCoverage", "playRecog", "spd", "acc", "agi", "str", "awa", "inj"],
   CB: ["manCoverage", "zoneCoverage", "press", "spd", "acc", "agi", "changeOfDir", "catch", "jmp", "tackle", "playRecog", "awa", "inj"],
@@ -417,13 +431,49 @@ export function relevantRatings(p) {
   const group = positionGroup(p.player_position);
   const keys = group ? POSITION_RATINGS[group] : null;
   if (keys) {
-    const labelOf = Object.fromEntries(ALL_RATINGS.map(([l, k]) => [k, l]));
     const picked = keys
       .filter((k) => p[k] != null)
-      .map((k) => [labelOf[k] ?? k, k]);
+      .map((k) => [RATING_LABELS[k] ?? k, k]);
     if (picked.length) return picked;
   }
   return ALL_RATINGS.filter(([, k]) => p[k] != null).slice(0, 14);
+}
+
+// Blocking ratings in pairs for the two-column grid: pass blocking (left)
+// beside run blocking (right).
+//   Pass Block | Run Block, PB Power | RB Power, PB Finesse | RB Finesse,
+//   Impact Block | Lead Block
+const BLOCK_ORDER = [
+  "passBlock", "runBlock", "passBlockPwr", "runBlockPwr",
+  "passBlockFin", "runBlockFin", "impactBlock", "leadBlock",
+];
+const BLOCK_KEYS = new Set(BLOCK_ORDER);
+const blockGroup = () => BLOCK_ORDER.map((k) => [RATING_LABELS[k], k]);
+
+// Ratings for the Full Ratings view, by position group:
+//   OL      the blocking group leads the card, then everything else
+//   TE      everything else; blocking moves to its own section (blockingRatings)
+//   HB/FB   ALL_RATINGS with Lead Block added after Run Block
+//   others  ALL_RATINGS unchanged
+export function fullRatings(p) {
+  const group = positionGroup(p.player_position);
+  let list = ALL_RATINGS;
+  if (group === "OL") {
+    list = [...blockGroup(), ...ALL_RATINGS.filter(([, k]) => !BLOCK_KEYS.has(k))];
+  } else if (group === "TE") {
+    list = ALL_RATINGS.filter(([, k]) => !BLOCK_KEYS.has(k));
+  } else if (group === "RB") {
+    const i = list.findIndex(([, k]) => k === "runBlock");
+    list = [...list.slice(0, i + 1), ["Lead Block", "leadBlock"], ...list.slice(i + 1)];
+  }
+  return list.filter(([, k]) => p[k] != null);
+}
+
+// The separate Blocking section on the Full Ratings view — TE only (OL
+// already has the group at the top of Full Ratings). Empty for others.
+export function blockingRatings(p) {
+  if (positionGroup(p.player_position) !== "TE") return [];
+  return blockGroup().filter(([, k]) => p[k] != null);
 }
 
 // Render [label, key] pairs two per line, block-quoted.
@@ -579,11 +629,17 @@ export function playerEmbed(p, team = null, view = "overview", data = {}) {
   }
 
   if (view === "ratings") {
-    const pairs = ALL_RATINGS.filter(([, k]) => p[k] != null);
+    const pairs = fullRatings(p);
     out.push("");
     out.push("**Full Ratings**");
     if (pairs.length) out.push(...ratingLines(p, pairs));
     else out.push("> No ratings on file.");
+    const blocking = blockingRatings(p);
+    if (blocking.length) {
+      out.push("");
+      out.push("**Blocking**");
+      out.push(...ratingLines(p, blocking));
+    }
   }
 
   if (view === "weekly") {
@@ -755,11 +811,10 @@ function comparableRatings(a, b) {
     groupA && groupA === groupB
       ? POSITION_RATINGS[groupA]
       : ["spd", "acc", "agi", "str", "awa", "inj", "playRecog"];
-  const labelOf = Object.fromEntries(ALL_RATINGS.map(([l, k]) => [k, l]));
   return keys
     .filter((k) => a[k] != null || b[k] != null)
     .slice(0, 12)
-    .map((k) => [labelOf[k] ?? k, k]);
+    .map((k) => [RATING_LABELS[k] ?? k, k]);
 }
 
 // Side-by-side player comparison. Rendered inside a fenced code block so
