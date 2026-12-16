@@ -171,9 +171,24 @@ const ALL_DATASETS = Object.keys(WEEK_DATASETS);
 const PLAYER_STAT_DATASETS = ["passing", "rushing", "receiving", "defense", "kicking", "punting"];
 const COMBINE_STATS = process.env.EA_COMBINE_STATS !== "false";
 
+/*
+ * maddenWebhook (Base44) now authenticates every caller and answers 401 to
+ * any request without the app's INTERNAL_FUNCTION_SECRET (see the app's
+ * base44/shared/internalAuth.ts). Sent as an x-internal-secret header on the
+ * primary destination only -- never to EXTRA_EXPORT_URLS, which are third
+ * parties that must not see the secret. Same env var survivorCommands.js
+ * already uses.
+ */
+const INTERNAL_SECRET = process.env.INTERNAL_FUNCTION_SECRET || "";
+
 function requireUrl() {
   if (!EXPORT_URL) {
     throw new Error("MADDEN_EXPORT_URL is not set — nowhere to send the export.");
+  }
+  if (!INTERNAL_SECRET) {
+    throw new Error(
+      "INTERNAL_FUNCTION_SECRET is not set — maddenWebhook rejects unauthenticated exports with 401."
+    );
   }
 }
 
@@ -230,7 +245,7 @@ async function post(pathname, data, retries = 3, cancelSignal) {
       const res = await fetch(url, {
         method: "POST",
         body,
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-internal-secret": INTERNAL_SECRET },
         // Roster payloads are large; without a timeout a stalled connection
         // hangs the whole export until Discord's interaction window expires.
         // Combined with cancelSignal so a manual cancel interrupts an
