@@ -185,11 +185,13 @@ function requireUrl() {
   if (!EXPORT_URL) {
     throw new Error("MADDEN_EXPORT_URL is not set — nowhere to send the export.");
   }
-  if (!INTERNAL_SECRET) {
-    throw new Error(
-      "INTERNAL_FUNCTION_SECRET is not set — maddenWebhook rejects unauthenticated exports with 401."
-    );
-  }
+}
+
+// maddenWebhook currently accepts unauthenticated requests, so a missing
+// secret is only worth a warning -- but if its check is turned back on,
+// exports will start coming back 401 until this env var is set.
+if (!INTERNAL_SECRET) {
+  console.warn("[EA] INTERNAL_FUNCTION_SECRET is not set — exports are sent without the x-internal-secret header.");
 }
 
 // Best-effort POST to one of the extra destinations. Never throws — a
@@ -245,7 +247,10 @@ async function post(pathname, data, retries = 3, cancelSignal) {
       const res = await fetch(url, {
         method: "POST",
         body,
-        headers: { "Content-Type": "application/json", "x-internal-secret": INTERNAL_SECRET },
+        headers: {
+          "Content-Type": "application/json",
+          ...(INTERNAL_SECRET && { "x-internal-secret": INTERNAL_SECRET }),
+        },
         // Roster payloads are large; without a timeout a stalled connection
         // hangs the whole export until Discord's interaction window expires.
         // Combined with cancelSignal so a manual cancel interrupts an
