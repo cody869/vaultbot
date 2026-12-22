@@ -3,6 +3,7 @@
 // bearer token (needed once the app requires login). Otherwise it falls back to
 // anonymous reads (works only while the app is public).
 import { abbrFromName, normalizeAbbr } from "./emoji.js";
+import { FAIR_SIM_TEXT } from "./scheduleParser.js";
 import { TEAMS as TEAM_META } from "./teamLogos.js";
 import { pace, recordRetryAfter } from "./base44Pacer.js";
 import { TEAM_STAT_CATEGORIES, DEFAULT_TEAM_STAT_CATEGORY } from "./teamStatCategories.js";
@@ -407,6 +408,9 @@ async function getUpcomingForWeek(unplayedGames, season, wk, scheduledRowsIn = n
     return unplayedGames.map((g) => {
       const pair = [abbrFromName(g.homeTeam), abbrFromName(g.awayTeam)].filter(Boolean).sort().join("|");
       const sched = byMatchup.get(pair) || null;
+      // A fair sim's stored clock is just when it was posted, not a kickoff,
+      // so drop it: it then sorts after the timed games, like a forfeit.
+      const timed = sched?.scheduled_time_text === FAIR_SIM_TEXT ? null : sched;
       return {
         home: g.homeTeam ?? "",
         away: g.awayTeam ?? "",
@@ -417,9 +421,9 @@ async function getUpcomingForWeek(unplayedGames, season, wk, scheduledRowsIn = n
             : sched?.scheduled_time_text ?? null,
         // Raw parsed fields, for sorting the Upcoming section chronologically
         // (see scoresEmbed in embeds.js) — not just for display text.
-        day: sched?.scheduled_day ?? null,
-        hour24: sched?.scheduled_hour_24 ?? null,
-        minute: sched?.scheduled_minute ?? null,
+        day: timed?.scheduled_day ?? null,
+        hour24: timed?.scheduled_hour_24 ?? null,
+        minute: timed?.scheduled_minute ?? null,
       };
     });
   } catch (err) {

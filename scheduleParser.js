@@ -8,6 +8,8 @@
 //   "930pm EST"             -> scheduled, 9:30 PM EST
 //   "10a est Sunday"        -> scheduled, 10:00 AM EST Sunday
 //   "FW"                    -> forfeit
+//   "FS" / "fair sim"       -> fair_sim (the CPU plays it, no kickoff time)
+//   "9pm est or FS"         -> needs_review (not decided yet)
 //   "Sat afternoon ish or FW" -> needs_review (conflicting signals: a
 //                                 vague time AND a forfeit mention)
 //   "Sat afternoon ish"     -> needs_review (day known, no exact time)
@@ -39,6 +41,11 @@ const TZ_MAP = {
 const VAGUE_RE = /\b(ish|tbd|tba|whenever|sometime|morning|afternoon|evening|tonight)\b/i;
 const FW_RE = /\bFW\b/; // case-sensitive on purpose — league shorthand is always caps
 const FORFEIT_WORD_RE = /\bforfeit\b/i;
+// "FS" is caps-only like FW: lowercase "fs" is chat shorthand for "for sure".
+const FS_RE = /\bFS\b|\b[Ff][Aa][Ii][Rr][\s-]*[Ss][Ii][Mm](?:[Mm][Ee][Dd]|[Uu][Ll][Aa][Tt][Ee][Dd]?|[Uu][Ll][Aa][Tt][Ii][Oo][Nn])?\b/;
+// "Sat afternoon or FS", "FS or Sunday" -- still being negotiated.
+const FS_ALTERNATIVE_RE = new RegExp(`\\bor\\s+(?:a\\s+)?(?:${FS_RE.source})|(?:${FS_RE.source})\\s+or\\b`);
+export const FAIR_SIM_TEXT = "Fair Sim";
 const WEEK_RE = /\bweek\s*#?\s*(\d{1,2})\b/i;
 
 const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -49,6 +56,15 @@ const LEAGUE_TZ = "America/New_York";
 function currentWeekdayName(postedAt) {
   const weekday = new Intl.DateTimeFormat("en-US", { timeZone: LEAGUE_TZ, weekday: "long" }).format(postedAt);
   return WEEKDAY_NAMES.includes(weekday) ? weekday : null;
+}
+
+/** `date` as the day/hour/minute fields a ScheduledGame row stores. */
+export function leagueClock(date) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: LEAGUE_TZ, hourCycle: "h23", hour: "numeric", minute: "numeric",
+  }).formatToParts(date);
+  const num = (type) => Number(parts.find((p) => p.type === type).value);
+  return { day: currentWeekdayName(date), hour24: num("hour"), minute: num("minute"), timezone: "EST" };
 }
 
 // "930pm", "1030pm" — 3-4 digits directly against am/pm, no separator.
@@ -127,7 +143,7 @@ function extractClockTime(content) {
  *   default `day` when the text doesn't name one. Defaults to now.
  * @returns {{
  *   weekNumber: number|null,
- *   status: 'scheduled'|'forfeit'|'needs_review',
+ *   status: 'scheduled'|'forfeit'|'fair_sim'|'needs_review',
  *   timeText: string|null,
  *   day: string|null,
  *   hour24: number|null,
@@ -146,6 +162,8 @@ export function parseScheduleMessage(rawContent, postedAt = new Date()) {
   const fwMatch = content.match(FW_RE) || content.match(FORFEIT_WORD_RE);
   const hasFW = Boolean(fwMatch);
   const fwIndex = fwMatch ? fwMatch.index : null;
+
+  const hasFS = FS_RE.test(content);
 
   const { hour24, minute } = extractClockTime(content);
 
@@ -166,7 +184,16 @@ export function parseScheduleMessage(rawContent, postedAt = new Date()) {
   let status;
   let timeText;
 
-  if (hasFW && hour24 == null) {
+  if (hasFS && (hasFW || hour24 != null || FS_ALTERNATIVE_RE.test(content))) {
+    status = "needs_review";
+    const other = hasFW ? "FW" : hour24 != null ? `a time (${formatClock(hour24, minute)} ${timezone || "EST"})` : "another option";
+    timeText = `Ambiguous — mentions both ${other} and ${FAIR_SIM_TEXT}`;
+  } else if (hasFS) {
+    // Day/vague words are ignored here: they're usually the reason for the
+    // sim ("Fair Sim (I'm not free tonight)"), not a kickoff.
+    status = "fair_sim";
+    timeText = FAIR_SIM_TEXT;
+  } else if (hasFW && hour24 == null) {
     status = "forfeit";
     timeText = "FW (forfeit win)";
   } else if (hasFW && hour24 != null) {

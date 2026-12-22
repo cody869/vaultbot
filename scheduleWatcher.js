@@ -37,7 +37,7 @@ import { Events, ActionRowBuilder, ButtonBuilder, ButtonStyle } from "discord.js
 import { list, getCurrentCycle, createEntity, updateEntity } from "./vault.js";
 import { abbrFromName } from "./emoji.js";
 import { TEAMS } from "./teamLogos.js";
-import { parseScheduleMessage } from "./scheduleParser.js";
+import { parseScheduleMessage, leagueClock } from "./scheduleParser.js";
 import { resolveLiveGameByNicknames } from "./adminCommands.js";
 import { nudgeScheduleBoard } from "./scheduleBoard.js";
 
@@ -259,7 +259,7 @@ async function handleScheduleMessage(message) {
       timeText = [timeText, "Could not identify the forfeit-winning team from message emoji."]
         .filter(Boolean).join(" — ");
     }
-  } else if (status === "scheduled") {
+  } else if (status === "scheduled" || status === "fair_sim") {
     if (abbrs.length === 2) {
       abbrA = abbrs[0];
       abbrB = abbrs[1];
@@ -332,6 +332,19 @@ async function handleScheduleMessage(message) {
     }
   }
 
+  // A fair sim is stored as "scheduled" with the text "Fair Sim": the Vault's
+  // status enum has no value for it, and its week advance only counts
+  // scheduled/forfeit games as settled. The clock is set to now because the
+  // Vault reads a scheduled row with no time as an 11 PM kickoff, which could
+  // push the advance back. "Now", not the post time, so it always agrees with
+  // parsed_at, which the Vault resolves the weekday against.
+  const now = new Date();
+  let { day, hour24, minute, timezone } = parsed;
+  if (status === "fair_sim") {
+    status = "scheduled";
+    ({ day, hour24, minute, timezone } = leagueClock(now));
+  }
+
   const payload = {
     game_key: gameKey,
     cycle,
@@ -343,10 +356,10 @@ async function handleScheduleMessage(message) {
     schedule_match_note: scheduleMatchNote,
     scheduled_status: status,
     scheduled_time_text: timeText,
-    scheduled_day: parsed.day,
-    scheduled_hour_24: parsed.hour24,
-    scheduled_minute: parsed.minute,
-    scheduled_timezone: parsed.timezone,
+    scheduled_day: day,
+    scheduled_hour_24: hour24,
+    scheduled_minute: minute,
+    scheduled_timezone: timezone,
     forfeit_winner_team: forfeitWinner,
     fw_staff_notified: staffNotified,
     raw_message: content,
@@ -355,7 +368,7 @@ async function handleScheduleMessage(message) {
     discord_user_id: message.author?.id ?? null,
     discord_username: message.member?.displayName || message.author?.username || null,
     reaction_applied: status === "needs_review" ? "review" : "success",
-    parsed_at: new Date().toISOString(),
+    parsed_at: now.toISOString(),
   };
 
   try {
