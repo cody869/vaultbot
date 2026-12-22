@@ -38,6 +38,7 @@ import { Events } from "discord.js";
 import { list, createEntity, updateEntity, pollCached, memberDisplayName } from "./vault.js";
 import { abbrFromName } from "./emoji.js";
 import { TEAMS } from "./teamLogos.js";
+import { FAIR_SIM_TEXT } from "./scheduleParser.js";
 
 const CHANNEL_ID = process.env.STREAMS_CHANNEL_ID || "477632618205151242";
 const SKIP_WORDS = (process.env.STREAM_SKIP_WORDS || "cfb,college,ncaa,fnsl,nba,2k,mlb,nhl,fortnite,warzone,cod")
@@ -100,6 +101,7 @@ function etToUtc(y, mo, d, h, mi) {
 }
 function kickoffMs(sg) {
   if (!sg || sg.scheduled_status !== "scheduled") return null;
+  if (sg.scheduled_time_text === FAIR_SIM_TEXT) return null; // no kickoff to stream
   const raw = String(sg.parsed_at || sg.created_date || "");
   const posted = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(raw) ? raw : `${raw}Z`);
   if (Number.isNaN(posted)) return null;
