@@ -109,7 +109,7 @@ async function releaseLock() {
   }
 }
 
-/** Called once by scripts/linkEA.js after a successful browser login. */
+/** Called once by linkEA.js after a successful browser login. */
 async function saveConnection({ token, leagueId, leagueName }) {
   await writeStore({
     token,
@@ -123,10 +123,21 @@ async function getConnection() {
   const stored = await readStore();
   if (!stored) {
     throw new Error(
-      `No EA connection found at ${STORE_PATH}. Run \`node scripts/linkEA.js\` first.`
+      `No EA connection found at ${STORE_PATH}. Run \`node linkEA.js\` first.`
     );
   }
   return stored;
+}
+
+/**
+ * Save a rotated token. Skipped if the store no longer holds the token we
+ * refreshed from: a refresh that outlives its timeout must not overwrite a
+ * newer link.
+ */
+async function persistRotation(oldToken, newToken) {
+  const current = await readStore();
+  if (current?.token?.refreshToken !== oldToken.refreshToken) return;
+  await writeStore({ ...current, token: newToken });
 }
 
 /**
@@ -143,6 +154,12 @@ async function getConnectedClient() {
       const { token, session, client } = await withTimeout(
         (async () => {
           const token = await refreshToken(fresh.token);
+          // Persist a rotation NOW, before any Blaze call. EA has already
+          // retired the old refresh token, so if the login below throws or
+          // times out, an unsaved rotation means a browser relink.
+          if (token.refreshToken !== fresh.token.refreshToken || token.accessToken !== fresh.token.accessToken) {
+            await persistRotation(fresh.token, token);
+          }
           const session = fresh.session
             ? await refreshBlazeSession(token, fresh.session)
             : await retrieveBlazeSession(token);
@@ -153,11 +170,7 @@ async function getConnectedClient() {
         "EA connect"
       );
 
-      const rotated =
-        token.accessToken !== fresh.token.accessToken ||
-        token.refreshToken !== fresh.token.refreshToken;
-
-      if (rotated || session.sessionKey !== fresh.session?.sessionKey) {
+      if (session.sessionKey !== fresh.session?.sessionKey) {
         await writeStore({ ...fresh, token, session });
       }
       return { client, leagueId: fresh.leagueId, leagueName: fresh.leagueName };
