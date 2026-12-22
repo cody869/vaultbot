@@ -93,7 +93,7 @@ async function refreshToken(token) {
   if (!res.ok || !newToken.access_token) {
     throw new EAAccountError(
       `Error refreshing EA tokens: ${JSON.stringify(newToken)}`,
-      "The EA connection is dead. Re-run `node scripts/linkEA.js` to relink."
+      "The EA connection is dead. Re-run `node linkEA.js` to relink."
     );
   }
 
@@ -129,7 +129,7 @@ async function retrieveBlazeSession(token) {
   } catch (e) {
     throw new EAAccountError(
       `Could not connect to EA Blaze. Response: ${text}`,
-      "Often temporary (EA side). If it persists, relink with scripts/linkEA.js."
+      "Often temporary (EA side). If it persists, relink with linkEA.js."
     );
   }
 }
