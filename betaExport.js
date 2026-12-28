@@ -10,7 +10,7 @@
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export function createBetaExport(address, { timeoutMs = 60000, retryMs = 1000, maxQueued = 250, log = console } = {}) {
+export function createBetaExport(address, { timeoutMs = 60000, retryMs = 1000, maxQueued = 250, tag = "[EA]", log = console } = {}) {
   let url = null;
   try {
     if (address?.trim()) url = new URL(address.trim());
@@ -18,7 +18,7 @@ export function createBetaExport(address, { timeoutMs = 60000, retryMs = 1000, m
     // Reported below with every other unusable address.
   }
   if (address?.trim() && url?.protocol !== "https:") {
-    log.warn("[EA] BETA_EXPORT_URL is not a valid https address, so the beta gets no copies.");
+    log.warn(`${tag} BETA_EXPORT_URL is not a valid https address, so the beta gets no copies.`);
     url = null;
   }
   const queue = [];
@@ -52,10 +52,10 @@ export function createBetaExport(address, { timeoutMs = 60000, retryMs = 1000, m
       const { label, body } = queue.shift();
       const problem = await deliver(body);
       if (!problem) continue;
-      log.warn(`[EA] beta copy of ${label} failed: ${problem.reason}`);
+      log.warn(`${tag} beta copy of ${label} failed: ${problem.reason}`);
       // Unreachable or refusing the address: the rest would fail the same way.
       if (problem.stop && queue.length) {
-        log.warn(`[EA] skipped ${queue.length} more beta copies.`);
+        log.warn(`${tag} skipped ${queue.length} more beta copies.`);
         queue.length = 0;
       }
     }
@@ -66,7 +66,7 @@ export function createBetaExport(address, { timeoutMs = 60000, retryMs = 1000, m
     send(label, body) {
       if (!url) return;
       if (queue.length >= maxQueued) {
-        log.warn(`[EA] beta copy of ${label} skipped: too many waiting.`);
+        log.warn(`${tag} beta copy of ${label} skipped: too many waiting.`);
         return;
       }
       queue.push({ label, body });

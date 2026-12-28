@@ -130,6 +130,9 @@ a password, so keep it in Railway's Variables tab only; the bot never logs it.
 Copies are sent in the background, so a slow or broken beta can't hold up or fail the
 real export. Clear the variable to stop them.
 
+The same address also gets a copy of each parsed #schedule post, plus the 100 newest posts
+a minute after the bot starts, in case any were missed.
+
 ## Live scores on the game broadcast (optional)
 
 While the league broadcast is on air, the bot reads the Madden scorebug off

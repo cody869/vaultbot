@@ -40,9 +40,13 @@ import { TEAMS } from "./teamLogos.js";
 import { parseScheduleMessage, leagueClock } from "./scheduleParser.js";
 import { resolveLiveGameByNicknames } from "./adminCommands.js";
 import { nudgeScheduleBoard } from "./scheduleBoard.js";
+import { createBetaSchedule } from "./betaSchedule.js";
 
 const CHANNEL_ID = process.env.SCHEDULE_CHANNEL_ID || "468580053865725994";
 const FW_STAFF_CHANNEL_ID = process.env.FW_STAFF_CHANNEL_ID || "951848098588663848";
+
+// The Vault beta's copy of each saved post. Off until BETA_EXPORT_URL is set.
+const betaSchedule = createBetaSchedule(process.env.BETA_EXPORT_URL);
 
 const SUCCESS_EMOJI = "✅";
 const REVIEW_EMOJI = "❓";
@@ -371,23 +375,33 @@ async function handleScheduleMessage(message) {
     parsed_at: now.toISOString(),
   };
 
+  let saved = existing;
   try {
     if (existing) {
       await updateEntity("ScheduledGame", existing.id, payload);
     } else {
-      await createEntity("ScheduledGame", payload);
+      saved = await createEntity("ScheduledGame", payload);
     }
     nudgeScheduleBoard(); // reflect the new time on the #schedule live board
   } catch (err) {
     console.error(`[SCHEDULE] save failed for message ${message.id}: ${err.message}`);
     // Still react so the poster gets feedback even if the Vault write failed.
   }
+  betaSchedule.send([{
+    ...payload,
+    id: saved?.id,
+    created_date: saved?.created_date || message.createdAt.toISOString(),
+  }]);
 
   await applyReaction(message, status === "needs_review" ? REVIEW_EMOJI : SUCCESS_EMOJI);
 }
 
 export function startScheduleWatcher(client) {
   console.log(`[SCHEDULE] watcher starting — channel ${CHANNEL_ID}`);
+  // Posts the beta missed while the bot or the beta was down. One small read,
+  // well after the other watchers' startup reads.
+  setTimeout(() => betaSchedule.catchUp(() =>
+    list("ScheduledGame", {}, { sort: "-created_date", limit: 100 })), 60_000);
 
   client.on(Events.MessageCreate, (message) => {
     handleScheduleMessage(message).catch((err) =>
