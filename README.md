@@ -133,6 +133,15 @@ real export. Clear the variable to stop them.
 The same address also gets a copy of each parsed #schedule post, plus the 100 newest posts
 a minute after the bot starts, in case any were missed.
 
+## Deadline reminders from the Vault beta (optional)
+
+Set `REMINDER_CHANNEL_ID` to post the beta's reminders for the scheduling deadline and the
+week advance. It needs `BETA_EXPORT_URL`, and nothing posts until **Commissioner → Deadline
+reminders** is On. Leave it unset until the league moves off Base44, whose times can differ.
+
+The beta keeps one record per reminder. If a deadline moves after its reminder is posted,
+the bot corrects that message instead of posting another.
+
 ## Live scores on the game broadcast (optional)
 
 While the league broadcast is on air, the bot reads the Madden scorebug off

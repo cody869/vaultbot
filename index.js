@@ -11,6 +11,7 @@ import { startNewsWatcher, handleNews } from "./news.js";
 import { startScorebugWatcher } from "./scorebugWatcher.js";
 import { startScheduleWatcher } from "./scheduleWatcher.js";
 import { startScheduleBoard } from "./scheduleBoard.js";
+import { startBetaReminders } from "./betaReminders.js";
 import { startStreamWatcher } from "./streamWatcher.js";
 import { startLiveScoreWatcher } from "./liveScoreWatcher.js";
 import { startSuspensionWatcher } from "./suspensionWatcher.js";
@@ -161,6 +162,7 @@ client.once(Events.ClientReady, async (c) => {
   setTimeout(() => startScorebugWatcher(c), 10_000);
   startScheduleWatcher(c); // event-driven only (message listeners), no seed read
   startScheduleBoard(c); // live /scores board in #schedule (first tick after 25s)
+  startBetaReminders(c); // deadline reminders worked out by the Vault beta. No-ops if REMINDER_CHANNEL_ID is unset
   // Marks games "In progress" on Week Central from #twitch-streams go-live
   // posts. Event-driven only, no seed read.
   startStreamWatcher(c);
