@@ -12,6 +12,7 @@
 
 import { getConnectedClient } from "./eaTokenStore.js";
 import { Stage, PRESEASON_WEEKS, SEASON_WEEKS } from "./eaConstants.js";
+import { createBetaExport } from "./betaExport.js";
 
 const EXPORT_URL = (process.env.MADDEN_EXPORT_URL || "").replace(/\/$/, "");
 
@@ -46,6 +47,9 @@ const DIRECT = EXPORT_MODE === "direct";
 const EXTRA_EXPORT_URLS = [
   "https://www.xcfl.tv/api/ingest",
 ];
+
+// The Vault beta's copy, sent in the background. Off until BETA_EXPORT_URL is set.
+const betaExport = createBetaExport(process.env.BETA_EXPORT_URL);
 
 /*
  * Teams/standings are only worth sending when the destination can parse them.
@@ -224,6 +228,7 @@ async function post(pathname, data, retries = 3, cancelSignal) {
   // Kick off the extra destination(s) in parallel with the primary send —
   // it never throws, so it can't affect the primary export either way.
   const extras = postExtras(data);
+  betaExport.send(pathname, body);
 
   for (let attempt = 0; attempt < retries; attempt++) {
     try {

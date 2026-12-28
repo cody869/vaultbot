@@ -121,6 +121,15 @@ Example: post standings + scores every Monday at 10am Pacific →
 `AUTOPOST_CHANNEL_ID=...`, `AUTOPOST_DAY=1`, `AUTOPOST_HOUR=10`,
 `AUTOPOST_CONTENT=standings,scores`, `TZ=America/Los_Angeles`.
 
+## Madden exports to the Vault beta (optional)
+
+Set `BETA_EXPORT_URL` to send the Vault beta a copy of every Madden export. Get the
+address from **Commissioner → EA imports → Create address** on the beta. It works like
+a password, so keep it in Railway's Variables tab only; the bot never logs it.
+
+Copies are sent in the background, so a slow or broken beta can't hold up or fail the
+real export. Clear the variable to stop them.
+
 ## Live scores on the game broadcast (optional)
 
 While the league broadcast is on air, the bot reads the Madden scorebug off
