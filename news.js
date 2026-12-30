@@ -326,6 +326,22 @@ async function editArticle(client, a) {
   console.log(`[NEWS] updated "${a.title}" (${a.id})`);
 }
 
+// Only a real Discord message id counts -- not "skipped-backfill", "removed"
+// or a "posting:…" claim token.
+export const hasPost = (a) => /^\d{15,}$/.test(String(a.discord_message_id ?? ""));
+
+// The discussion thread stays: it holds members' own messages.
+async function removePost(client, a) {
+  const channel = await client.channels.fetch(CONTENT_CHANNEL_ID);
+  try {
+    await channel.messages.delete(a.discord_message_id);
+  } catch (err) {
+    if (err.code !== 10008) throw err; // 10008: already deleted by hand
+  }
+  await updateEntity(ENTITY, a.id, { discord_message_id: "removed" });
+  console.log(`[NEWS] removed the post for "${a.title}" (${a.id})`);
+}
+
 // --- watcher --------------------------------------------------------------
 
 // Server-side filters aren't reliable here (same as everywhere else in the
@@ -347,7 +363,7 @@ function publishedTime(a) {
   return new Date(a.published_at || a.submitted_at || a.created_date || 0).getTime();
 }
 
-async function tick(client, { seed = false } = {}) {
+export async function tick(client, { seed = false } = {}) {
   // An app-wide Base44 pause is in effect (see base44Pacer.js) -- sit this
   // tick out rather than piling onto it. The next tick checks again.
   if (isRateLimited()) return;
@@ -363,7 +379,27 @@ async function tick(client, { seed = false } = {}) {
   const cutoff = Date.now() - SEED_HOURS * 3600 * 1000;
 
   for (const a of rows) {
-    if (!a?.id || handled.has(a.id)) continue;
+    if (!a?.id) continue;
+    if (handled.has(a.id)) {
+      // Skip until the row shows its real message id. After that the row itself
+      // prevents a repost, and later edits and take-downs must get through.
+      if (!hasPost(a)) continue;
+      handled.delete(a.id);
+    }
+
+    // --- taken down on the site: remove the announcement ---
+    if (a.status === "archived") {
+      if (!hasPost(a)) continue;
+      handled.add(a.id);
+      try {
+        await removePost(client, a);
+      } catch (err) {
+        console.warn(`[NEWS] removal failed for ${a.id}: ${err.message}`);
+      } finally {
+        handled.delete(a.id); // a failure is retried on a later tick
+      }
+      continue;
+    }
 
     // A non-empty discord_message_id means posted, skipped, or currently being
     // claimed by another instance (`posting:…`). Any of those = leave it alone.
@@ -403,9 +439,7 @@ async function tick(client, { seed = false } = {}) {
     // "posting:…" claim token still mid-flight.
     if (
       a.status === "published" &&
-      a.discord_message_id &&
-      a.discord_message_id !== "skipped-backfill" &&
-      !a.discord_message_id.startsWith("posting:") &&
+      hasPost(a) &&
       a.discord_sync_hash &&
       a.discord_sync_hash !== syncHash(a)
     ) {
