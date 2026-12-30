@@ -13,7 +13,7 @@ let _prospectRefresh = null;
 const PROSPECT_TTL_MS = 300_000; // 5 minutes, same as vault.js's player cache
 
 async function loadProspects() {
-  const rows = await list("DraftProspect", {}, { limit: 5000 });
+  const rows = await list("DraftProspect", {}, { limit: 5000, reuse: true });
   _prospectCache = { at: Date.now(), rows };
   console.log(`[PROSPECT] ${rows.length} draft prospects cached`);
   return rows;

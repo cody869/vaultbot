@@ -350,7 +350,7 @@ async function fetchArticles(limit = 500) {
   // Backs both the watcher tick and /news — neither needs sub-minute
   // freshness, and re-reading the whole collection every tick with no
   // caching was part of what tripped Base44's read-rate limit.
-  return pollCached(`news:${limit}`, 355_000, () => list(ENTITY, {}, { sort: "-published_at", limit }));
+  return pollCached(`news:${limit}`, 355_000, () => list(ENTITY, {}, { sort: "-published_at", limit, reuse: true }));
 }
 
 function isDue(a) {

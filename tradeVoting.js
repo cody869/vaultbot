@@ -658,7 +658,12 @@ export function startTradeWatcher(client) {
       // the same window is served from cache. handleTradeVote's own
       // getTradeById() (a live, per-vote lookup) is untouched and stays
       // fully fresh.
-      const all = await pollCached('trades:all', 85_000, () => getAllTrades(300));
+      let all = await pollCached('trades:all', 85_000, () => getAllTrades(300, { reuse: true }));
+
+      // postTrade() doesn't check again, so confirm with a live read that a
+      // trade still needs posting: another container may have just posted it.
+      const needsPost = (t) => (t.status ?? 'pending') === 'pending' && !t.discord_message_id;
+      if (all.some(needsPost)) all = await getAllTrades(300);
 
       // 1) Post newly submitted trades for review.
       const pending = all.filter((t) => (t.status ?? 'pending') === 'pending');

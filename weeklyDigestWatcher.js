@@ -226,7 +226,7 @@ async function postFrontPage(channel, d) {
 
 async function fetchDigests(limit = 50) {
   return pollCached(`weeklydigest:${limit}`, POLL_MS - 5_000, () =>
-    list(ENTITY, {}, { sort: "-generated_at", limit })
+    list(ENTITY, {}, { sort: "-generated_at", limit, reuse: true })
   );
 }
 

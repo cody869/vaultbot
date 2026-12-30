@@ -87,11 +87,11 @@ async function loadState({ fresh = false } = {}) {
   // extra Game reads. ScheduledGame skips the cache when nudged by a new
   // #schedule post so the board reflects it right away.
   const [games, advances, scheduled] = await Promise.all([
-    pollCached("vegas:games", 55_000, () => list("Game")),
-    pollCached("board:advances", 120_000, () => list("LeagueAdvance", {}, { limit: 500, sort: "-created_date" })),
+    pollCached("vegas:games", 55_000, () => list("Game", {}, { reuse: true })),
+    pollCached("board:advances", 120_000, () => list("LeagueAdvance", {}, { limit: 500, sort: "-created_date", reuse: true })),
     fresh
       ? list("ScheduledGame", {}, { limit: 5000 })
-      : pollCached("board:scheduled", 55_000, () => list("ScheduledGame", {}, { limit: 5000 })),
+      : pollCached("board:scheduled", 55_000, () => list("ScheduledGame", {}, { limit: 5000, reuse: true })),
   ]);
   if (!games.length) return null;
   const season = Math.max(...games.map((g) => g.season_number ?? 0));

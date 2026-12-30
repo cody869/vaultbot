@@ -6,6 +6,7 @@ import { abbrFromName, normalizeAbbr } from "./emoji.js";
 import { FAIR_SIM_TEXT } from "./scheduleParser.js";
 import { TEAMS as TEAM_META } from "./teamLogos.js";
 import { pace, recordRetryAfter } from "./base44Pacer.js";
+import { changes } from "./changeTracker.js";
 import { TEAM_STAT_CATEGORIES, DEFAULT_TEAM_STAT_CATEGORY } from "./teamStatCategories.js";
 import { settledTeams, teamKey } from "./playoffElimination.js";
 
@@ -28,7 +29,7 @@ export async function getCurrentCycle() {
   }
 
   try {
-    const config = await list("AppConfig");
+    const config = await list("AppConfig", {}, { reuse: true });
     // AppConfig stores key/value rows — find the current_cycle row.
     const row = config.find((c) => c.key === "current_cycle");
     if (row && row.value) {
@@ -93,6 +94,18 @@ function authHeaders() {
   return h;
 }
 
+// Where changeTracker.js learns which tables changed.
+changes.setSource(async () => {
+  const doFetch = () => fetch(`${SERVER}/api/apps/${APP_ID}/changes`, { headers: authHeaders() });
+  await pace();
+  let res = await doFetch();
+  if ((res.status === 401 || res.status === 403) && (process.env.BOT_EMAIL || process.env.BASE44_TOKEN)) {
+    await botLogin();
+    res = await doFetch();
+  }
+  return { status: res.status, body: await res.json().catch(() => null) };
+});
+
 // --- helpers -------------------------------------------------------------
 
 // Generic short-TTL memoizer for a watcher's own periodic "scan the whole
@@ -147,7 +160,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // boot-time reads (player cache warm, draft pool warm, every watcher's seed
 // read) reliably 429s on the very first attempt, and previously just failed
 // outright rather than waiting the few seconds Base44 itself asked for.
-export async function list(entity, filter = {}, opts = {}) {
+//
+// `opts.reuse` returns the previous rows when the table hasn't changed since
+// (see changeTracker.js). For polling only, never for a read that decides
+// whether something was already posted.
+export async function list(entity, filter = {}, { reuse = false, ...opts } = {}) {
+  if (!reuse) return listLive(entity, filter, opts);
+  return changes.read(entity, JSON.stringify(["vault", entity, filter, opts]), () => listLive(entity, filter, opts));
+}
+
+async function listLive(entity, filter, opts) {
   const doFetch = async () => {
     const url = new URL(`${SERVER}/api/apps/${APP_ID}/entities/${entity}`);
     for (const [k, v] of Object.entries(filter)) {
@@ -653,7 +675,7 @@ const PLAYER_TTL_MS = 300_000; // 5 minutes — refreshes happen in background
 
 async function loadPlayers() {
   const cycle = await getCurrentCycle();
-  const allRows = await list("Player", {}, { limit: 10000 });
+  const allRows = await list("Player", {}, { limit: 10000, reuse: true });
   // Filter to the current cycle in memory — the server-side filter can't be
   // relied on, and stale-cycle players are the exact bug we're avoiding.
   const rows = allRows.filter((p) => p.cycle === cycle);
@@ -936,7 +958,7 @@ export async function getLeagueMembers() {
   if (Date.now() - _memberCache.at < MEMBER_TTL_MS && _memberCache.rows.length) {
     return _memberCache.rows;
   }
-  const rows = await list("LeagueMember", {}, { limit: 500 });
+  const rows = await list("LeagueMember", {}, { limit: 500, reuse: true });
   _memberCache = { at: Date.now(), rows };
   return rows;
 }
@@ -1352,6 +1374,14 @@ export async function getTeamRosterPlayers(teamName) {
 let _writeVerb = null;
 
 export async function updateEntity(entity, id, data) {
+  try {
+    return await sendUpdate(entity, id, data);
+  } finally {
+    changes.forget(entity);
+  }
+}
+
+async function sendUpdate(entity, id, data) {
   const url = `${SERVER}/api/apps/${APP_ID}/entities/${entity}/${id}`;
   const verbs = _writeVerb ? [_writeVerb] : ["PUT", "PATCH", "POST"];
 
@@ -1401,6 +1431,14 @@ export async function updateEntity(entity, id, data) {
 
 // Create a new entity record. Same collection endpoint as list(), POST verb.
 export async function createEntity(entity, data) {
+  try {
+    return await sendCreate(entity, data);
+  } finally {
+    changes.forget(entity);
+  }
+}
+
+async function sendCreate(entity, data) {
   const url = `${SERVER}/api/apps/${APP_ID}/entities/${entity}`;
   const doFetch = () =>
     fetch(url, { method: "POST", headers: authHeaders(), body: JSON.stringify(data) });
@@ -1455,7 +1493,21 @@ export async function createEntity(entity, data) {
 // user-facing error message from the body and replacing it with a useless
 // generic one. Only throw when the body isn't actually a parseable
 // {error: string} -- a real infra/5xx failure, not a structured rejection.
+const FUNCTION_WRITES = {
+  placeBetOnLine: ["VegasLine", "VegasBet", "VegasWallet"],
+  settleVegasLine: ["VegasLine", "VegasBet", "VegasWallet"],
+  processApprovedTrade: ["TradeSubmission"],
+};
+
 export async function invokeFunction(name, data = {}) {
+  try {
+    return await sendInvoke(name, data);
+  } finally {
+    for (const entity of FUNCTION_WRITES[name] || []) changes.forget(entity);
+  }
+}
+
+async function sendInvoke(name, data) {
   const url = `${SERVER}/api/apps/${APP_ID}/functions/${name}`;
   const doFetch = () =>
     fetch(url, { method: "POST", headers: authHeaders(), body: JSON.stringify(data) });
@@ -1575,8 +1627,8 @@ export function lookupPlayerForTrade(map, name, team) {
 }
 
 // All trade submissions, newest first (used by the approval announcer).
-export async function getAllTrades(limit = 300) {
-  return list("TradeSubmission", {}, { sort: "-created_date", limit });
+export async function getAllTrades(limit = 300, { reuse = false } = {}) {
+  return list("TradeSubmission", {}, { sort: "-created_date", limit, reuse });
 }
 
 // Find a member by any identity they're known by (username, discord name,

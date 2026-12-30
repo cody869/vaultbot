@@ -119,9 +119,9 @@ function kickoffMs(sg) {
 async function loadContext() {
   return pollCached("stream-watch-context", CONTEXT_TTL_MS, async () => {
     const [configs, games, members] = await Promise.all([
-      list("AppConfig"),
-      list("Game", {}, { limit: 20000 }),
-      list("LeagueMember"),
+      list("AppConfig", {}, { reuse: true }),
+      list("Game", {}, { limit: 20000, reuse: true }),
+      list("LeagueMember", {}, { reuse: true }),
     ]);
     const season = Number(configs.find((c) => c.key === "current_season_number")?.value) ||
       Math.max(0, ...games.map((g) => Number(g.season_number) || 0));
@@ -129,7 +129,7 @@ async function loadContext() {
     const open = seasonGames.filter((g) => !isPlayed(g) && g.week != null);
     const week = open.length ? Math.min(...open.map((g) => Number(g.week))) : null;
     const weekGames = week == null ? [] : open.filter((g) => Number(g.week) === week);
-    const scheduled = week == null ? [] : (await list("ScheduledGame", {}, { limit: 5000 }))
+    const scheduled = week == null ? [] : (await list("ScheduledGame", {}, { limit: 5000, reuse: true }))
       .filter((s) => Number(s.season_number) === season && Number(s.week) === week);
     return {
       season, week, weekGames, scheduled,

@@ -197,7 +197,7 @@ export async function buildDigestModel(d) {
   const week = Number(d.week);
 
   const [allGames, members, seeds, vegasLeader] = await Promise.all([
-    safe('games', () => pollCached('vegas:games', 55_000, () => list('Game')), []),
+    safe('games', () => pollCached('vegas:games', 55_000, () => list('Game', {}, { reuse: true })), []),
     safe('members', () => getLeagueMembers(), []),
     safe('seeds', () => maddenSeeds(season), {}),
     safe('vegas leader', () => getVegasLeader(), null),

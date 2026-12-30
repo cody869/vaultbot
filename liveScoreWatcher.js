@@ -44,14 +44,14 @@ const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const isPlayed = (g) => Number(g.status) === 2 || Number(g.status) === 3 || num(g.user1_score) + num(g.user2_score) > 0;
 
 async function broadcastOn() {
-  const rows = await pollCached("livescore:scene", 50_000, () => list("BroadcastScene", { show: "game" }, { limit: 5 }));
+  const rows = await pollCached("livescore:scene", 50_000, () => list("BroadcastScene", { show: "game" }, { limit: 5, reuse: true }));
   const scene = (rows || []).sort((a, b) => String(b.updated_date).localeCompare(String(a.updated_date)))[0];
   if (!scene?.live_scores || !scene.live_scores_heartbeat) return false;
   return Date.now() - Date.parse(scene.live_scores_heartbeat) < HEARTBEAT_MAX_MS;
 }
 
 async function currentSeason() {
-  const rows = await pollCached("livescore:season", 10 * 60_000, () => list("AppConfig", { key: "current_season_number" }));
+  const rows = await pollCached("livescore:season", 10 * 60_000, () => list("AppConfig", { key: "current_season_number" }, { reuse: true }));
   const n = Number(rows?.[0]?.value);
   return Number.isFinite(n) && n > 0 ? n : null;
 }
@@ -140,13 +140,13 @@ async function tick() {
 
     const season = await currentSeason();
     if (!season) return;
-    const games = await pollCached(`livescore:games:${season}`, 55_000, () => list("Game", { season_number: season }, { limit: 1000 }));
+    const games = await pollCached(`livescore:games:${season}`, 55_000, () => list("Game", { season_number: season }, { limit: 1000, reuse: true }));
     const open = (games || []).filter((g) => !isPlayed(g) && g.week != null);
     if (!open.length) return;
     const week = Math.min(...open.map((g) => Number(g.week)));
 
     const [streams, existing] = await Promise.all([
-      pollCached(`livescore:streams:${season}:${week}`, 55_000, () => list("GameStream", { season_number: season, week }, { limit: 300 })),
+      pollCached(`livescore:streams:${season}:${week}`, 55_000, () => list("GameStream", { season_number: season, week }, { limit: 300, reuse: true })),
       pollCached(`livescore:rows:${season}:${week}`, 5 * 60_000, () => list("LiveScore", { season_number: season, week }, { limit: 300 })),
     ]);
     // Remember existing rows (after a restart) so we update instead of duplicating.

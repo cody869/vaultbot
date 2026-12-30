@@ -343,8 +343,8 @@ async function tick(client) {
   let openLines, games;
   try {
     [openLines, games] = await Promise.all([
-      pollCached("vegas:lines", 55_000, () => list("VegasLine", { status: "open" }, { limit: 100 })),
-      pollCached("vegas:games", 55_000, () => list("Game")),
+      pollCached("vegas:lines", 55_000, () => list("VegasLine", { status: "open" }, { limit: 100, reuse: true })),
+      pollCached("vegas:games", 55_000, () => list("Game", {}, { reuse: true })),
     ]);
   } catch (err) {
     console.error(`[VEGAS] fetch failed: ${err.message}`);

@@ -6,9 +6,12 @@
 // bot, so every read pulls the collection and filters in memory.
 
 import { pace, recordRetryAfter } from './base44Pacer.js';
+import { changes } from './changeTracker.js';
 
 const BASE = process.env.BASE44_BASE || 'https://app.base44.com';
 const APP_ID = process.env.BASE44_APP_ID || '69d09944c8636f39abaa7ef0';
+// Change stamps come from vault.js's server, so they only apply when both match.
+const CAN_REUSE = BASE === process.env.BASE44_SERVER_URL;
 
 let cachedToken = null;
 let tokenExpiresAt = 0;
@@ -257,7 +260,12 @@ export async function cachedList(cacheKey, ttlMs = 5 * 60 * 1000, opts = {}) {
     if (Date.now() - hit.at < ttlMs) return hit.rows;
   }
 
-  const promise = listEntity(opts.entity || cacheKey, { query: opts.query || null, sort: opts.sort || '' });
+  const entity = opts.entity || cacheKey;
+  const load = () => listEntity(entity, { query: opts.query || null, sort: opts.sort || '' });
+  // `reuse`: big tables the bot only reads. Skips the re-read while the table is unchanged.
+  const promise = opts.reuse && CAN_REUSE
+    ? changes.read(entity, JSON.stringify(['fantasy', entity, opts.query || null, opts.sort || '']), load)
+    : load();
   caches.set(cacheKey, { promise });
 
   try {
@@ -369,6 +377,7 @@ export async function getWeekScores(leagueId, week = null) {
 export async function getPlayers(cycle = null) {
   return cachedList(`Player${cycle ? `:${cycle}` : ''}`, 10 * 60 * 1000, {
     entity: 'Player',
+    reuse: true,
     query: cycle ? { cycle } : null,
   });
 }
@@ -376,6 +385,7 @@ export async function getPlayers(cycle = null) {
 export async function getRosters(cycle = null) {
   return cachedList(`Roster${cycle ? `:${cycle}` : ''}`, 10 * 60 * 1000, {
     entity: 'Roster',
+    reuse: true,
     query: cycle ? { cycle } : null,
   });
 }
@@ -383,6 +393,7 @@ export async function getRosters(cycle = null) {
 export async function getGames(season = null) {
   return cachedList(`Game${season != null ? `:${season}` : ''}`, 2 * 60 * 1000, {
     entity: 'Game',
+    reuse: true,
     query: season != null ? { season_number: season } : null,
   });
 }
@@ -399,6 +410,7 @@ export async function getWeeklyStats(season = null) {
   // inserted elsewhere during the scroll.
   return cachedList(`WeeklyStats${season != null ? `:${season}` : ''}`, 2 * 60 * 1000, {
     entity: 'WeeklyStats',
+    reuse: true,
     query: season != null ? { season_index: season } : null,
     sort: 'id',
   });
@@ -415,7 +427,7 @@ export async function getLeagueMembers() {
 }
 
 export async function getAppConfig() {
-  const rows = await cachedList('AppConfig', 30 * 60 * 1000);
+  const rows = await cachedList('AppConfig', 30 * 60 * 1000, { reuse: true });
   // AppConfig is a key/value entity: rows carrying `key` and `value`.
   const row = rows.find((r) => r.key === 'current_cycle');
   return { currentCycle: row ? row.value : null, rows };

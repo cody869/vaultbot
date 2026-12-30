@@ -162,6 +162,23 @@ until the next read confirms it.
 
 Check the reader on a screenshot: `node scorebugReader.js frame.png`
 
+## Reading only what changed
+
+The watchers look for news every minute, but most tables change a few times a day. About
+once a minute the bot asks the Vault which tables changed (`changeTracker.js`) and reuses
+its last copy of the rest. If that check fails or isn't available, it reads everything
+live as before. Its own writes always make the next read live.
+
+A polling read opts in with `list(entity, filter, { reuse: true })`. Don't use it for a read
+that decides whether something was already posted or claimed: a reused copy can be about a
+minute behind.
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `VAULT_REUSE_READS` | `off` makes every read live | (on) |
+
+Run the tests with `node --test`.
+
 ## Customizing
 
 - **Add a command:** add a builder in `deploy-commands.js`, a data function in

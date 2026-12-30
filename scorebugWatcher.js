@@ -117,7 +117,7 @@ async function fetchAllScorebugPosts() {
   const all = [];
   let skip = 0;
   for (let i = 0; i < 50; i++) {
-    const page = await list("ScorebugPost", {}, { sort: "id", limit: SCOREBUG_POST_PAGE_SIZE, skip });
+    const page = await list("ScorebugPost", {}, { sort: "id", limit: SCOREBUG_POST_PAGE_SIZE, skip, reuse: true });
     if (!page.length) break;
     all.push(...page);
     if (page.length < SCOREBUG_POST_PAGE_SIZE) break;
@@ -275,7 +275,7 @@ async function tick(client, { seed = false } = {}) {
     // collection every tick with no caching was part of what tripped
     // Base44's read-rate limit. scheduleWatcher.js's own list("Game") is
     // event-driven (fires on a Discord message, not a poll) and untouched.
-    games = await pollCached('scorebug:games', 55_000, () => list("Game"));
+    games = await pollCached('scorebug:games', 55_000, () => list("Game", {}, { reuse: true }));
   } catch (err) {
     console.error(`[SCOREBUG] fetch failed: ${err.message}`);
     return;

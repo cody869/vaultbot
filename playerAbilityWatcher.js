@@ -75,11 +75,11 @@ function isDue(p) {
 // fix as fantasyStore.js's getWeeklyStats / scorebugWatcher.js's
 // fetchAllScorebugPosts).
 const PAGE_SIZE = 500;
-async function fetchAllAbilityPosts() {
+async function fetchAllAbilityPosts({ reuse = false } = {}) {
   const all = [];
   let skip = 0;
   for (let i = 0; i < 50; i++) {
-    const page = await list('PlayerAbilityChangePost', {}, { sort: 'id', limit: PAGE_SIZE, skip });
+    const page = await list('PlayerAbilityChangePost', {}, { sort: 'id', limit: PAGE_SIZE, skip, reuse });
     if (!page.length) break;
     all.push(...page);
     if (page.length < PAGE_SIZE) break;
@@ -216,8 +216,11 @@ async function tick(client) {
   if (isRateLimited()) return;
 
   try {
-    const all = await pollCached('ability-posts:all', 115_000, fetchAllAbilityPosts);
-    const due = all.filter((p) => isDue(p) && !handled.has(p.id));
+    const ready = (rows) => rows.filter((p) => isDue(p) && !handled.has(p.id));
+    let due = ready(await pollCached('ability-posts:all', 115_000, () => fetchAllAbilityPosts({ reuse: true })));
+    // claim() would take over a record another container just posted, so
+    // anything that looks due is confirmed against a live read first.
+    if (due.length) due = ready(await fetchAllAbilityPosts());
     for (const p of due) {
       handled.add(p.id);
       try {
