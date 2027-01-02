@@ -7,13 +7,16 @@ import assert from "node:assert/strict";
 process.env.BASE44_APP_ID = "app";
 globalThis.fetch = async () => { throw new Error("offline"); };
 
-const { renderTradeCard, splitPick } = await import("./tradeCard.js");
+const { renderTradeCard, splitPick, pickFacts, arrange } = await import("./tradeCard.js");
+const { facts, miniCard, cropArt } = await import("./collectorCard.js");
 const { renderCompareCard } = await import("./compareCard.js");
 const { renderTeamCard } = await import("./teamCard.js");
 const { tradeSides, approvalPost } = await import("./tradeVoting.js");
 const { renderPlayerCard, splitName } = await import("./playerCard.js");
 const { fitWide, devTrait } = await import("./wideCard.js");
 const { recentResults } = await import("./vault.js");
+const { playerEmbed } = await import("./embeds.js");
+const sharp = (await import("sharp")).default;
 const { initialsOf } = await import("./heroCard.js");
 
 const isImage = (b) => b[0] === 0xff && b[1] === 0xd8;
@@ -49,13 +52,43 @@ test("cards draw with missing data", async () => {
   assert.ok(isImage(await renderTeamCard({ teamName: "Nowhere", roster: [] })));
 });
 
-test("every player view draws, with and without data", async () => {
-  const p = { player_fullName: "Sam Test Jr.", player_position: "TE", team_abbrName: "AZ", spd: 90, passBlock: 60, abilities: [{ title: "A", rank: "Gold" }] };
-  const data = { weekly: { season: 88, weeks: [{ week_index: 1 }] }, season: [{ season: 88 }] };
-  for (const view of ["overview", "ratings", "weekly", "season"]) {
-    assert.ok(isImage(await renderPlayerCard(p, null, view, data)), view);
-    assert.ok(isImage(await renderPlayerCard({}, null, view)), `${view}, empty`);
+test("the player card shows both sides, bordered, with see-through corners", async () => {
+  const p = { player_fullName: "Sam Test Jr.", player_position: "TE", team_abbrName: "AZ", spd: 90, passBlock: 60, player_devTrait: "Superstar", abilities: [{ title: "A", rank: "Gold" }] };
+  const card = await renderPlayerCard(p), { data, info } = await sharp(card).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  assert.deepEqual([(await sharp(card).metadata()).format, info.width, info.height], ["webp", 3040, 2100]);
+  const at = (x, y) => [...data.subarray((y * info.width + x) * 4, (y * info.width + x) * 4 + 4)];
+  for (const left of [0, 1540]) for (const [x, y] of [[4, 1050], [1495, 1050], [750, 4], [750, 2095]]) {
+    const [r, g, , a] = at(left + x, y);
+    assert.ok(r > 120 && g > 80 && a === 255, `${left} ${x},${y}`);
   }
+  for (const x of [1, 1520, 3038]) assert.equal(at(x, 1)[3], 0);
+  assert.ok((await renderPlayerCard({})).length);
+});
+
+test("a wide picture is cut a little right of its middle, and finished art is kept whole", async () => {
+  const strip = (width, left, w) => sharp({ create: { width, height: 1700, channels: 3, background: "#ff0000" } }).composite([{ input: { create: { width: w, height: 1700, channels: 3, background: "#00ff00" } }, left, top: 0 }]).jpeg().toBuffer();
+  const edges = async (bytes) => {
+    const { data, info } = await sharp(Buffer.from((await cropArt(bytes)).split(",")[1], "base64")).raw().toBuffer({ resolveWithObject: true });
+    return [20, info.width - 20].map((x) => data[(800 * info.width + x) * 3 + 1] > 200);
+  };
+  // 2396 wide leaves 1000 to spare, so the card starts 780 in.
+  assert.deepEqual(await edges(await strip(2396, 780, 1396)), [true, true]);
+  assert.deepEqual(await edges(await strip(2396, 830, 1396)), [false, true]);
+  assert.deepEqual(await edges(await strip(2396, 730, 1396)), [true, false]);
+  assert.deepEqual(await edges(await strip(1396, 0, 1396)), [true, true]);
+});
+
+test("the text card has the key facts and no dropdown", () => {
+  const out = playerEmbed({ id: "p1", player_fullName: "Sam Test", player_position: "QB", throwPower: 91, abilities: [{ title: "Gunslinger" }] });
+  assert.match(out.content, /Contract[\s\S]*Throw Power:\*\* 91[\s\S]*Gunslinger/);
+  assert.deepEqual(out.components, []);
+});
+
+test("the front takes recap art, and ignores a file that isn't a picture", async () => {
+  const wide = await sharp({ create: { width: 1536, height: 1024, channels: 3, background: "#00ff00" } }).jpeg().toBuffer();
+  const pixel = async (art) => [...(await sharp(await renderPlayerCard({ player_fullName: "Sam Test" }, null, art)).extract({ left: 750, top: 900, width: 1, height: 1 }).raw().toBuffer())];
+  assert.ok((await pixel(wide))[1] > 200);
+  assert.ok((await pixel(Buffer.from("no")))[1] < 200);
 });
 
 test("names split and shrink to fit", () => {
@@ -80,6 +113,30 @@ test("recent results read from the team's own side, this season only", () => {
   assert.deepEqual(recentResults(games, "Denver Broncos").map((r) => [r.week, r.result, r.home, r.opponent, r.us, r.them]),
     [[3, "T", true, "Dolphins", 7, 7], [2, "L", false, "Jets", 7, 30], [1, "W", true, "Cowboys", 20, 10]]);
   assert.deepEqual(recentResults([], "Denver Broncos"), []);
+});
+
+test("with no player coming, the best pick is the card and the rest are listed", () => {
+  const picks = ["Current R4", "Future R1 (via Denver Broncos)", "Current R1.09", "Future R2"];
+  const got = arrange({ players: [], picks });
+  assert.deepEqual([got.pick, got.picks], ["Current R1.09", ["Current R4", "Future R1 (via Denver Broncos)", "Future R2"]]);
+  const two = arrange({ players: [{ name: "B", player: { player_ovr: 70 } }, { name: "A", player: { player_ovr: 90 } }], picks });
+  assert.deepEqual([two.lead.name, two.rest.length, two.picks.length], ["A", 1, 4]);
+  assert.deepEqual(pickFacts("Current R1.09"), { round: "R1", first: "Current", last: "Round 1", badge: "Pick 9" });
+  assert.equal(pickFacts("Future R1 (via Denver Broncos)").badge, "Via Broncos");
+  assert.equal(pickFacts("Cash").last, "Cash");
+});
+
+test("a traded player's card is in his new team's colours", async () => {
+  const p = { player_fullName: "Sam Test", team_abbrName: "KC", team_name: "Kansas City Chiefs", madden_roster_id: 1 };
+  assert.equal(facts(p, { team_name: "Denver Broncos" }).abbr, "DEN");
+  assert.equal(facts(p, null).abbr, "KC");
+  const offline = globalThis.fetch, asked = [];
+  globalThis.fetch = async (u) => { asked.push(String(u)); throw new Error("offline"); };
+  await miniCard(p, 0, 0, 100, "a", { art: false });
+  assert.ok(!asked.some((u) => u.includes("recap-art")));
+  await miniCard(p, 0, 0, 100, "b");
+  assert.ok(asked.some((u) => u.includes("recap-art/1")));
+  globalThis.fetch = offline;
 });
 
 test("pick labels and initials", () => {

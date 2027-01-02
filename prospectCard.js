@@ -1,4 +1,8 @@
-// prospectCard.js — the /prospect card.
+// prospectCard.js — the /prospect card, in the /player card's style.
+//
+//   front    photo, name, school, position, and three ratings a side as ranges
+//   back     size, grade, rating ranges, college stats
+//   report   strengths and weaknesses, once the gate opens them
 //
 // `p` is a row from draftProspects.js, already limited to what its class's
 // scouting gate reveals. The card checks the gate again and shows, like the
@@ -8,20 +12,17 @@
 //   gate 2+  archetype and college stats
 //   gate 3+  grade, overall rank, projected round, bust risk, strengths and weaknesses
 //
-// A rating only ever appears as attrDisplay()'s range, and its bar ends at the
-// middle of that range. Row values are the Vault's masked estimates, but don't
-// print or measure one anyway.
+// A rating only ever appears as attrDisplay()'s range. Row values are the
+// Vault's masked estimates, but don't print, measure or sort by one anyway.
+// The trim is always white: a dev trait colour would give the trait away.
 
-import { loadLogoDataUri } from './cardKit.js';
 import sharp from 'sharp';
+import { loadLogoDataUri } from './cardKit.js';
 import { getCollegeLogoUrl, getCollegeColor } from './d1Teams.js';
 import { attrDisplay } from './prospectGateDisplay.js';
 import { routeUrl } from './embeds.js';
-import { splitName } from './playerCard.js';
-import {
-  div, WIDE, PAD, INNER, INK, QUIET, LINE, colorLook, img, oneLine, wide, fitWide, quiet, heading, meter,
-} from './wideCard.js';
-import { renderStage, wallScene, wallFront, standIn, teamFoil, statTiles, RAISED, SHADED } from './stage.js';
+import { mix, widthOf } from './svgKit.js';
+import { NAMES, facts, text, fitted, label, small, slab, stadium, figure, badgeLogo, wedge, corner, panel, plaque, tab, strip, foilLine, sheet, toJpeg } from './collectorCard.js';
 
 // Raw Madden positions -> the group the app shows (src/lib/draftShow.js).
 const POSITION_GROUP = {
@@ -46,23 +47,8 @@ export function positionGroup(pos) {
 
 // --- ratings ----------------------------------------------------------------
 
-const ATTR_LABELS = {
-  spd: 'Speed', acc: 'Acceleration', agi: 'Agility', str: 'Strength', awa: 'Awareness',
-  jmp: 'Jumping', sta: 'Stamina', tgh: 'Toughness', inj: 'Injury', changeOfDir: 'Change of Dir',
-  throwPower: 'Throw Power', shortAcc: 'Short Acc', midAcc: 'Medium Acc', deepAcc: 'Deep Acc',
-  throwOnRun: 'Throw on Run', playAction: 'Play Action', breakSack: 'Break Sack', underPressure: 'Under Pressure',
-  carry: 'Carrying', spinMove: 'Spin Move', jukeMove: 'Juke Move', breakTackle: 'Break Tackle',
-  ballCarryVision: 'BC Vision', trucking: 'Trucking', stiffArm: 'Stiff Arm',
-  catch: 'Catching', specCatch: 'Spec Catch', release: 'Release', catchInTraffic: 'Catch in Traffic',
-  shortRouteRun: 'Short Route', medRouteRun: 'Medium Route', deepRouteRun: 'Deep Route', kickReturn: 'Kick Return',
-  passBlock: 'Pass Block', passBlockPwr: 'PB Power', passBlockFin: 'PB Finesse',
-  runBlock: 'Run Block', runBlockPwr: 'RB Power', runBlockFin: 'RB Finesse', leadBlock: 'Lead Block', impactBlock: 'Impact Block',
-  blockShed: 'Block Shedding', finesseMoves: 'Finesse Moves', powerMoves: 'Power Moves',
-  manCoverage: 'Man Coverage', zoneCoverage: 'Zone Coverage', press: 'Press',
-  tackle: 'Tackle', hitPower: 'Hit Power', pursuit: 'Pursuit', playRecog: 'Play Recognition',
-  kickPower: 'Kick Power', kickAcc: 'Kick Accuracy',
-};
-
+const TITLE = { QB: 'Quarterback', RB: 'Running back', WR: 'Receiver', TE: 'Tight end', OT: 'Blocking', IOL: 'Blocking', EDGE: 'Edge rusher', DL: 'Defensive line', LB: 'Linebacker', CB: 'Cornerback', S: 'Safety', K: 'Kicking', P: 'Kicking' };
+const nameOf = (f) => (f === 'kickReturn' ? ['Kick return'] : NAMES[f] ?? [f]);
 const PHYSICAL_KEYS = ['spd', 'acc', 'agi', 'changeOfDir', 'str', 'jmp', 'awa', 'sta'];
 
 // The ratings that define each position group (keyed by positionGroup()).
@@ -82,30 +68,28 @@ const POSITION_KEYS = {
   P: ['kickPower', 'kickAcc'],
 };
 
+// The front's ratings on the right.
+const ATHLETIC = ['spd', 'acc', 'agi'];
+
 const GATE = [
   { name: 'No Intel' },
-  { name: 'First Look', range: 20 },
-  { name: 'Film Study', range: 12 },
-  { name: 'Advanced Scouting', range: 7 },
-  { name: 'Full Dossier', range: 4 },
+  { name: 'First Look' },
+  { name: 'Film Study' },
+  { name: 'Advanced Scouting' },
+  { name: 'Full Dossier' },
 ];
-const NEXT = [
-  'Size, age and rating ranges open at First Look.',
-  'Archetype and college stats open at Film Study. Grade and rank open at Advanced Scouting.',
-  'Grade, rank and scouting notes open at Advanced Scouting.',
-];
-const PHOTO = 320, HERO = 340;
+const PHOTO = 1480; // the front draws it 740 wide, at 2x
 
 /** Photos on the Vault are saved as site paths ("/players/vault/x.webp"). */
 export const photoUrl = (src) => (!src ? null : /^https?:/.test(src) ? src : src.startsWith('/') ? routeUrl(src) : null);
 
-/** Cut-out trimmed of empty space, so every prospect stands on the bottom edge. */
+/** Cut-out trimmed of empty space, so every prospect stands at the same height. */
 async function loadPhoto(p) {
   for (const src of [p.headshot_url, p.portrait_url].map(photoUrl).filter(Boolean)) {
     try {
       const uri = await loadLogoDataUri(src);
       const png = await sharp(Buffer.from(uri.split(',')[1], 'base64')).trim()
-        .resize(PHOTO * 2, PHOTO * 2, { fit: 'contain', position: 'south', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
+        .resize(PHOTO, PHOTO, { fit: 'contain', position: 'south', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
       return `data:image/png;base64,${png.toString('base64')}`;
     } catch {
       /* try the next source */
@@ -114,115 +98,97 @@ async function loadPhoto(p) {
   return null;
 }
 
-function hero(p, logo, { pos, grade, rank, gate }) {
-  const [first, last] = splitName(p.player_fullName);
-  const textW = WIDE - PHOTO - PAD - 24;
-  return div({ height: HERO, position: 'relative', color: '#FFFFFF' }, [
-    div({ position: 'absolute', left: PHOTO + 24, top: 0, width: textW, height: HERO, flexDirection: 'column', justifyContent: 'space-between', padding: `${PAD}px 0` }, [
-      div({ alignItems: 'center' }, [
-        logo ? img(logo, 38, 38, { marginRight: 12 }) : null,
-        oneLine([p.college, pos, p.college_year].filter(Boolean).join('  ·  '), textW - 50, { fontSize: 18, ...SHADED }),
-      ].filter(Boolean)),
-      div({ flexDirection: 'column' }, [
-        first ? div({ fontSize: 26, marginBottom: 4, ...SHADED }, first) : null,
-        wide(last.toUpperCase(), fitWide(last.toUpperCase(), textW, 62), RAISED),
-      ].filter(Boolean)),
-      div({ alignItems: 'flex-end' }, [
-        ...(grade ? [wide(grade, 78, RAISED), div({ fontSize: 17, margin: '0 28px 2px 12px', ...SHADED }, 'Grade')] : []),
-        ...(rank ? [wide(`#${rank}`, grade ? 46 : 78, RAISED), div({ fontSize: 17, marginLeft: 12, marginBottom: 2, ...SHADED }, 'Overall')] : []),
-        ...(!grade && !rank ? [div({ background: 'rgba(8,8,10,0.72)', borderTop: '1px solid rgba(255,255,255,0.35)', boxShadow: '0 6px 14px rgba(0,0,0,0.45)', color: INK, fontSize: 17, padding: '8px 14px' }, `Scouting: ${GATE[gate].name}`)] : []),
-      ]),
-    ]),
-  ].filter(Boolean));
-}
-
-const section = (title, body, note = null) => div({ flexDirection: 'column', padding: `26px ${PAD}px 0` }, [
-  div({ justifyContent: 'space-between' }, [heading(title), note ? quiet(note) : null].filter(Boolean)),
-  ...[].concat(body),
-]);
-
-function ranges(p, fields, gate, look) {
-  const gap = 28, width = (INNER - gap) / 2, rows = Math.ceil(fields.length / 2);
-  return div({ justifyContent: 'space-between' }, [0, 1].map((c) =>
-    div({ flexDirection: 'column', width }, fields.slice(c * rows, (c + 1) * rows).map((f) => {
-      const range = attrDisplay(Number(p[f]), gate, f);
-      const [lo, hi] = range.split('-').map(Number);
-      return meter(ATTR_LABELS[f] || f, `${lo}–${hi}`, width, look.bright, (lo + hi) / 2);
-    }))));
-}
-
-const points = (title, items) => div({ flexDirection: 'column', width: (INNER - 28) / 2 }, [
-  heading(title),
-  ...items.slice(0, 4).map((t) => div({ borderTop: LINE, padding: '9px 0', fontSize: 16, lineHeight: 1.35 }, String(t))),
-]);
-
 const words = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()) : []);
+const level = (gate) => ([1, 2, 3, 4].includes(Number(gate)) ? Number(gate) : 0);
+
+/** The sides this prospect's card has, in the order the buttons go through them. */
+export const prospectSides = (p, gate) => ['front', level(gate) >= 1 ? 'back' : null,
+  level(gate) >= 3 && (words(p.strengths).length || words(p.weaknesses).length) ? 'report' : null].filter(Boolean);
+
+/** Colours and lettering, in the shape facts() gives a player's. */
+function look(p, pos, gate, logo) {
+  const school = p.college ? `#${String(getCollegeColor(p.college)).replace('#', '')}` : '#565B66';
+  const bright = [0.299, 0.587, 0.114].reduce((n, k, i) => n + k * parseInt(school.slice(1 + i * 2, 3 + i * 2), 16), 0) / 255;
+  // Navy and black schools need lifting to show on a dark card.
+  const team = bright < 0.25 ? mix(school, '#FFFFFF', (0.25 - bright) * 1.1) : school;
+  return { ...facts({ player_fullName: p.player_fullName }, null), logo, team, dark: mix(team, '#03070A', 0.8), teamName: p.college || 'School not listed', trim: '#FFFFFF', soft: '#FFFFFF', foil: null, pos, badge: GATE[gate].name };
+}
+
+const range = (p, f, gate) => attrDisplay(Number(p[f]), gate, f).split('-').map(Number);
+
+function bars(p, c, gate, title, fields, x, step) {
+  return `${label(title, x, 396, 25, '#FFFFFF', 3, 310, 'start')}${foilLine(`M${x} 408h310`, 4)}${fields.map((f, i) => {
+    const [lo, hi] = range(p, f, gate), y = 446 + i * step, at = (v) => x + ((v - 40) / 59) * 310;
+    return `${text(nameOf(f)[0], x, y, 26, small(600, '#FFFFFF', 'start'))}${text(`${lo}–${hi}`, x + 310, y + 1, 31, { anchor: 'end' })}
+      <rect x="${x}" y="${y + 10}" width="310" height="7" opacity=".6"/><rect x="${at(lo)}" y="${y + 10}" width="${at(hi) - at(lo)}" height="7" fill="${mix(c.team, '#FFFFFF', 0.25)}"/>`;
+  }).join('')}`;
+}
+
+/** Text in lines of at most `room`, drawn 27 high. */
+function wrap(s, room) {
+  const lines = [''];
+  for (const word of String(s).trim().split(/\s+/)) {
+    const next = lines.at(-1) ? `${lines.at(-1)} ${word}` : word;
+    if (lines.at(-1) && widthOf(text(next, 100, 200, 27, small(600, '#FFFFFF', 'start'))) > room) lines.push(word);
+    else lines[lines.length - 1] = next;
+  }
+  return lines;
+}
+
+/** The card as SVG, so tests can read every word on it. */
+export async function prospectSvg(p, gate, side = 'front') {
+  gate = level(gate);
+  if (!prospectSides(p, gate).includes(side)) side = 'front';
+  const pos = positionGroup(p.player_position), logoUrl = p.college ? getCollegeLogoUrl(p.college) : null;
+  const [logo, photo] = await Promise.all([logoUrl ? loadLogoDataUri(logoUrl).catch(() => null) : null, side === 'front' ? loadPhoto(p) : null]);
+  const c = look(p, pos, gate, logo);
+  const has = (f) => p[f] != null && Number(p[f]) > 0, rated = gate >= 1 && !p.ratings_unavailable;
+  const physical = rated ? PHYSICAL_KEYS.filter(has) : [], key = rated ? (POSITION_KEYS[pos] ?? []).filter(has) : [];
+  const season = `Season ${p.draft_class_season ?? '—'}`;
+
+  if (side === 'front') {
+    const pairs = (fields) => fields.slice(0, 3).map((f) => [range(p, f, gate).join('–'), nameOf(f)[1] ?? nameOf(f)[0]]);
+    const quick = ATHLETIC.filter((f) => physical.includes(f));
+    return sheet(c, `${stadium(c)}${photo ? await figure(c, photo, 76) : `<g filter="url(#edge)">${badgeLogo(c, 145, 260, 460, 430)}</g>`}
+      <rect width="750" height="1050" fill="url(#sky)"/><rect width="750" height="1050" fill="url(#floor)"/>${wedge(c, 0.92)}${corner(c, 42, pos, p.college_year || season)}${p.college_year ? text(season, 690, 236, 30, small(700, '#FFFFFF', 'end')) : ''}
+      ${key.length && quick.length ? panel(c, pairs(key), (x) => x) + panel(c, pairs(quick), (x) => 750 - x) : ''}${plaque(c)}${tab(c)}`);
+  }
+
+  const open = (n, value) => (gate >= n ? value || '—' : 'Locked');
+  const head = `${stadium(c)}<rect width="750" height="1050" fill="${c.dark}" opacity=".84"/>${wedge(c, 0.74)}${corner(c, 33, pos, p.college_year || season)}
+    ${c.first ? label(c.first, 228, 86, 26, '#FFFFFF', 6, 290, 'start') : ''}${slab(c.last, 228, 150, 66, 290, { anchor: 'start' })}${label(c.teamName, 228, 184, 20, '#FFFFFF', 4, 300, 'start')}
+    ${strip(c, 222, [['Age', p.age || '—'], ['Height', p.height || '—'], ['Weight', p.weight ? `${p.weight} lb` : '—'], ['Archetype', open(2, p.archetype)], [p.declaration_uncertain ? 'May not declare' : 'Draft class', season]])}
+    ${strip(c, 292, [['Grade', open(3, p.overall_grade)], ['Overall rank', open(3, p.overall_rank && `#${p.overall_rank}`)], ['Projected', open(3, p.round_projection)], ['Bust risk', open(3, p.bust_risk)]])}`;
+
+  if (side === 'report') {
+    let y = 408;
+    return sheet(c, `${head}${[['Strengths', words(p.strengths)], ['Weaknesses', words(p.weaknesses)]].map(([title, items]) => {
+      if (!items.length) return '';
+      const top = `${label(title, 46, y, 25, '#FFFFFF', 3, 400, 'start')}${foilLine(`M46 ${y + 12}h658`, 4)}`;
+      y += 48;
+      const list = items.slice(0, 4).map((item) => {
+        const lines = wrap(item, 630).slice(0, 2), at = y;
+        y += lines.length * 31 + 7;
+        return `<rect x="46" y="${at - 15}" width="10" height="10" fill="${mix(c.team, '#FFFFFF', 0.25)}"/>${lines.map((t, i) => text(t, 72, at + i * 31, 27, small(600, '#FFFFFF', 'start'))).join('')}`;
+      }).join('');
+      y += 24;
+      return top + list;
+    }).join('')}${tab(c)}`);
+  }
+
+  const stats = gate >= 2 && Array.isArray(p.college_stats_by_season) ? p.college_stats_by_season.filter((r) => r?.stat_line).slice(-3) : [];
+  const notes = stats.map((r, i) => `${text(r.season_number != null ? `Season ${r.season_number}` : r.college_year || 'College', 46, 886 + i * 36, 26, small(600, '#DDE2EA', 'start'))}${fitted(r.stat_line, 704, 886 + i * 36, 27, 510, small(700, '#FFFFFF', 'end'))}`).join('');
+  const step = stats.length ? 46 : 57; // without stats the ratings spread down the card
+  const empty = p.ratings_unavailable ? 'Rating ranges are on the Vault.' : 'No ratings on file yet.';
+  return sheet(c, `${head}${key.length ? bars(p, c, gate, TITLE[pos] ?? 'Skills', key, 46, step) : ''}${physical.length ? bars(p, c, gate, 'Physical', physical, key.length ? 394 : 46, step) : ''}
+    ${key.length || physical.length ? '' : text(empty, 46, 440, 30, small(600, '#FFFFFF', 'start'))}
+    ${stats.length ? label('College stats', 46, 846, 25, '#FFFFFF', 3, 400, 'start') + notes : ''}${tab(c)}`);
+}
 
 /**
  * @param {object} p     gate-safe prospect row (draftProspects.js)
  * @param {number} gate  0-4, the class's scouting gate
- * @returns {Promise<Buffer>} JPEG
+ * @param {string} side  one of prospectSides()
+ * @returns {Promise<Buffer>} JPEG, 1500×2100
  */
-export async function renderProspectCard(p, gate) {
-  const { children, look, photo, logo } = await layout(p, gate);
-  const foil = teamFoil(look); // the school's colour: a dev trait tint would give the trait away
-  return renderStage(children, {
-    floor: HERO - 3,
-    scene: wallScene({ height: HERO, areas: [{ look, foil, from: 0, to: WIDE, light: 165 }] }),
-    front: wallFront({ height: HERO, foils: [foil] }),
-    behind: logo ? [img(logo, 360, 360, { position: 'absolute', left: 500, top: -14, opacity: 0.2 })] : null,
-    figures: [standIn(photo, { ...look, logo }, foil, { x: -2, y: HERO - PHOTO, size: PHOTO })],
-  });
-}
-
-/** The card's contents before drawing, so tests can read every word on it. */
-export const prospectTree = async (p, gate) => (await layout(p, gate)).children;
-
-async function layout(p, gate) {
-  gate = [1, 2, 3, 4].includes(Number(gate)) ? Number(gate) : 0;
-  const pos = positionGroup(p.player_position);
-  const look = colorLook(p.college ? `#${String(getCollegeColor(p.college)).replace('#', '')}` : null);
-  const logoUrl = p.college ? getCollegeLogoUrl(p.college) : null;
-  const [logo, photo] = await Promise.all([logoUrl ? loadLogoDataUri(logoUrl).catch(() => null) : null, loadPhoto(p)]);
-
-  const has = (f) => p[f] != null && Number(p[f]) > 0;
-  const physical = PHYSICAL_KEYS.filter(has), key = (POSITION_KEYS[pos] || []).filter(has);
-  const note = `${GATE[gate].name}: ${GATE[gate].range}-point ranges`;
-  const ratings = gate < 1 ? [section('Ratings', quiet(`Locked. ${NEXT[0]}`))]
-    : p.ratings_unavailable ? [section('Ratings', quiet('Rating ranges are on the Vault.'))]
-      : [
-        physical.length ? section('Physical', ranges(p, physical, gate, look), note) : null,
-        key.length ? section(`Key ${pos} ratings`, ranges(p, key, gate, look), physical.length ? null : note) : null,
-        physical.length || key.length ? null : section('Ratings', quiet('No ratings on file yet.')),
-      ];
-
-  const stats = gate >= 2 && Array.isArray(p.college_stats_by_season) ? p.college_stats_by_season.filter((r) => r?.stat_line).slice(-3) : [];
-  const good = gate >= 3 ? words(p.strengths) : [], bad = gate >= 3 ? words(p.weaknesses) : [];
-  const facts = [
-    ['Height', gate >= 1 && p.height ? p.height : '—'],
-    ['Weight', gate >= 1 && p.weight ? `${p.weight} lb` : '—'],
-    ['Age', gate >= 1 && p.age ? p.age : '—'],
-    ['Draft class', `Season ${p.draft_class_season ?? '—'}`],
-  ];
-  const report = [
-    gate >= 2 && p.archetype ? ['Archetype', p.archetype] : null,
-    gate >= 3 && p.round_projection ? ['Projected', p.round_projection] : null,
-    gate >= 3 && p.bust_risk ? ['Bust risk', p.bust_risk] : null,
-    p.declaration_uncertain ? ['Declaring', 'Not certain yet'] : null,
-  ].filter(Boolean);
-
-  const children = [
-    hero(p, logo, { pos, gate, grade: gate >= 3 ? p.overall_grade : null, rank: gate >= 3 ? p.overall_rank : null }),
-    statTiles(facts),
-    report.length ? section('Scouting report', report.map(([k, v]) => div({ borderTop: LINE, padding: '9px 0', fontSize: 17 }, [
-      div({ width: 150, flexShrink: 0, color: QUIET, fontSize: 16 }, k), div({ flex: 1 }, String(v))]))) : null,
-    ...ratings.filter(Boolean),
-    stats.length ? section('College stats', stats.map((r) => div({ borderTop: LINE, padding: '9px 0', fontSize: 16 }, [
-      div({ width: 150, flexShrink: 0, color: QUIET }, r.season_number != null ? `Season ${r.season_number}` : r.college_year || 'College'),
-      div({ flex: 1 }, String(r.stat_line))]))) : null,
-    good.length || bad.length ? div({ justifyContent: 'space-between', padding: `26px ${PAD}px 0` }, [points('Strengths', good), points('Weaknesses', bad)]) : null,
-    gate >= 1 && NEXT[gate] ? quiet(NEXT[gate], { padding: `20px ${PAD}px 0`, fontSize: 14 }) : null,
-    div({ height: PAD + 4 }, []),
-  ].filter(Boolean);
-  return { children, look, photo, logo };
-}
+export const renderProspectCard = async (p, gate, side = 'front') => toJpeg(await prospectSvg(p, gate, side), 1500);

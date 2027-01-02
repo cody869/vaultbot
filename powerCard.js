@@ -4,32 +4,16 @@
 // satori; resvg can then outline the logos. Team logos are the vector files in
 // logos/svg, so nothing is downloaded while drawing.
 
-import fs from 'fs';
-import { fileURLToPath } from 'url';
-import { Resvg } from '@resvg/resvg-js';
 import { abbrFromName } from './emoji.js';
 import { safeName } from './embeds.js';
+import { PANEL_COLORS as COLORS, CONDENSED, mix, esc, widthOf, dataUri, draw } from './svgKit.js';
 
 const W = 1080, H = 1350, PAD = 44, INNER = W - PAD * 2;
 const BG = '#090A0C', INK = '#F1F4F9', QUIET = '#A3A9B3', UP = '#3DD585', DOWN = '#FF6B6B';
-const here = (path) => fileURLToPath(new URL(path, import.meta.url));
-const FONTS = ['Saira-SemiBold', 'SairaCondensed-SemiBold', 'SairaCondensed-Bold', 'SairaCondensed-ExtraBold'].map((f) => here(`./fonts/${f}.ttf`));
 
-// Team colours that hold up as a panel on black; several official primaries are near black.
-const COLORS = {
-  ARI: '#97233F', ATL: '#A71930', BAL: '#3A2A9C', BUF: '#00338D', CAR: '#0085CA', CHI: '#C83803', CIN: '#FB4F14', CLE: '#FF3C00',
-  DAL: '#1F4FB5', DEN: '#FB4F14', DET: '#0076B6', GB: '#2F6B4F', HOU: '#C41230', IND: '#1A5CA8', JAX: '#00808F', KC: '#E31837',
-  LAC: '#0080C6', LAR: '#1B52C4', LV: '#7D8488', MIA: '#008E97', MIN: '#6A3BAF', NE: '#C60C30', NO: '#9C8554', NYG: '#2A4BB0',
-  NYJ: '#1B7F58', PHI: '#0B7A84', PIT: '#C48A00', SEA: '#4C8F1C', SF: '#C8102E', TB: '#D50A0A', TEN: '#3F7FC0', WAS: '#8C2633',
-};
-
-const mix = (a, b, t) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, '0')).join('');
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const short = (s, n) => ([...s].length > n ? `${[...s].slice(0, n - 1).join('').trim()}…` : s);
 
 const COND = 'condensed', SANS = 'Saira';
-// Each condensed weight is a family of its own, by the name inside its font file.
-const CONDENSED = { 600: 'Saira Condensed SemiBold', 700: 'Saira Condensed Condensed', 800: 'Saira Condensed ExtraBold' };
 const face = (size, weight, fill, font) => `font-family="${font === COND ? CONDENSED[weight] : font}" font-size="${size}" font-weight="${weight}" font-stretch="${font === COND ? 'condensed' : 'normal'}" fill="${fill}"`;
 const text = (x, y, s, size, { weight = 700, fill = INK, font = COND, anchor = 'start', spacing = 0 } = {}) =>
   `<text x="${x}" y="${y}" ${face(size, weight, fill, font)} text-anchor="${anchor}" letter-spacing="${spacing}">${esc(s)}</text>`;
@@ -37,15 +21,6 @@ const text = (x, y, s, size, { weight = 700, fill = INK, font = COND, anchor = '
 const line = (x, y, parts) => `<text x="${x}" y="${y}">${parts.map(([s, size, weight, font, gap = 0, fill = INK]) =>
   `<tspan dx="${gap}" ${face(size, weight, fill, font)}>${esc(s)}</tspan>`).join('')}</text>`;
 
-const measured = new Map();
-/** Drawn width of a piece of SVG text. */
-function widthOf(svg) {
-  if (!measured.has(svg)) {
-    if (measured.size > 500) measured.clear();
-    measured.set(svg, new Resvg(`<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="400">${svg}</svg>`, { font: { fontFiles: FONTS, loadSystemFonts: false } }).getBBox()?.width ?? 0);
-  }
-  return measured.get(svg);
-}
 const shrink = (width, room) => Math.min(1, room / Math.max(1, width));
 /** A line() that gets smaller when it would pass `room`. */
 function fitLine(x, y, parts, room) {
@@ -53,11 +28,6 @@ function fitLine(x, y, parts, room) {
   return line(x, y, parts.map(([s, size, weight, font, gap = 0, fill = INK]) => [s, size * k, weight, font, gap * k, fill]));
 }
 
-const files = new Map();
-const dataUri = (path, type) => {
-  if (!files.has(path)) files.set(path, `data:image/${type};base64,${fs.readFileSync(here(path)).toString('base64')}`);
-  return files.get(path);
-};
 const logo = (abbr, x, y, w, h, glow) => (COLORS[abbr]
   ? `<image x="${x}" y="${y}" width="${w}" height="${h}" filter="url(#${glow})" href="${dataUri(`./logos/svg/${abbr}.svg`, 'svg+xml')}"/>` : '');
 
@@ -146,7 +116,7 @@ export async function renderPowerCard({ week, rows }) {
     ${text(PAD, 160, powerPeriod(week), 27, { weight: 600, font: SANS, fill: QUIET })}<image x="892" y="22" width="158" height="158" href="${dataUri('./logos/vault-logo.png', 'png')}"/>
     ${one ? first(one) : ''}${rest.slice(0, 4).map(card).join('')}${rest.slice(4).map(row).join('')}
     ${line(PAD, 1318, moves.map(([s, fill], i) => [s, 22, 600, SANS, i ? 28 : 0, fill]))}${text(W - PAD, 1318, 'xcfl-companion.com', 22, { weight: 600, font: SANS, fill: '#2DD2CA', anchor: 'end' })}</svg>`;
-  const png = new Resvg(svg, { fitTo: { mode: 'width', value: W * 2 }, font: { fontFiles: FONTS, loadSystemFonts: false, defaultFontFamily: SANS } }).render().asPng();
+  const png = draw(svg, W * 2).asPng();
   last = { key, png };
   return png;
 }

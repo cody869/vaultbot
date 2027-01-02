@@ -7,8 +7,9 @@
 
 import { AttachmentBuilder } from "discord.js";
 import { renderScorebugCard } from "./scorebugCard.js";
-import { abbrFromName } from "./emoji.js";
-import { list } from "./vault.js";
+import { abbrFromName, normalizeAbbr } from "./emoji.js";
+import { list, getPlayersByNames, lookupPlayerForTrade, getRecapArt } from "./vault.js";
+import { TEAMS } from "./teamLogos.js";
 
 // Discord allows up to 10 file attachments per message. A full week's slate
 // can run past that, so cards are capped and the rest still show up in the
@@ -113,6 +114,81 @@ export async function getGameStatsCompleteness(scheduleId, cycle, seasonNumber, 
   return { complete: missing.length === 0, missing };
 }
 
+const n = (v) => Number(v) || 0;
+const many = (v, one, more = `${one}s`) => `${n(v)} ${n(v) === 1 ? one : more}`;
+const LINES = {
+  pass: (r) => `${n(r.pass_yds)} yds, ${n(r.pass_tds)} TD, ${n(r.pass_ints)} INT`,
+  rush: (r) => `${many(r.rush_att, "rush", "rushes")}, ${n(r.rush_yds)} yds, ${n(r.rush_tds)} TD`,
+  rec: (r) => `${many(r.rec_catches, "catch", "catches")}, ${n(r.rec_yds)} yds, ${n(r.rec_tds)} TD`,
+  def: (r) =>
+    [
+      many(r.def_total_tackles, "tackle"),
+      n(r.def_sacks) && many(r.def_sacks, "sack"),
+      n(r.def_ints) && `${n(r.def_ints)} INT`,
+      n(r.def_forced_fum) && many(r.def_forced_fum, "forced fumble"),
+      n(r.def_tds) && `${n(r.def_tds)} TD`,
+    ].filter(Boolean).slice(0, 4).join(", "),
+};
+
+// How much a player did in a game, by the part of it they did most in.
+function impact(r) {
+  const parts = {
+    pass: n(r.pass_yds) * 0.04 + n(r.pass_tds) * 4 - n(r.pass_ints) * 2,
+    rush: n(r.rush_yds) * 0.1 + n(r.rush_tds) * 6,
+    rec: n(r.rec_yds) * 0.1 + n(r.rec_tds) * 6,
+    def: n(r.def_total_tackles) * 0.5 + n(r.def_sacks) * 4 + n(r.def_ints) * 5 + n(r.def_forced_fum) * 3 + n(r.def_tds) * 6,
+  };
+  const main = Object.keys(parts).reduce((a, b) => (parts[b] > parts[a] ? b : a));
+  return { total: Object.values(parts).reduce((a, b) => a + b, 0), line: LINES[main](r) };
+}
+
+/** The name of a playoff week, or null in the regular season. `abbr` is either team: it names the conference title game. */
+export function playoffRound(week, abbr) {
+  switch (Number(week)) {
+    case 19: return "Wild Card Round";
+    case 20: return "Divisional Round";
+    case 21: return `${TEAMS[normalizeAbbr(abbr)]?.conf ?? "Conference"} Championship`;
+    case 22: return "Pro Bowl";
+    case 23: return "Super Bowl";
+    default: return null;
+  }
+}
+
+/**
+ * Who a playoff card shows: the winner's best player (the star), their next
+ * best, and the loser's best. Any of them is null when that team has no stats.
+ */
+export function playoffPerformers(rows, winner, loser) {
+  const best = (abbr) =>
+    rows
+      .filter((r) => normalizeAbbr(r.team_abbrName) === normalizeAbbr(abbr))
+      .map((r) => ({ name: r.player_full_name, rosterId: r.roster_id, ...impact(r) }))
+      .filter((r) => r.total > 0)
+      .sort((a, b) => b.total - a.total);
+  const [star = null, second = null] = best(winner);
+  return { star, second, other: best(loser)[0] ?? null };
+}
+
+/** What the final score card needs for one game, beyond the two teams. */
+export async function getCardDetails(g, teamA, teamB) {
+  const round = playoffRound(g.week, teamA.abbr);
+  if (!round) return { contributors: await getGameContributors(g.scheduleId, g.cycle, g.season, g.week) };
+  const performers = playoffPerformers(await fetchGameStatsRows(g.scheduleId, g.cycle, g.season, g.week), teamA.abbr, teamB.abbr);
+  const { star } = performers;
+  if (star) {
+    try {
+      const found = await getPlayersByNames([star.name]);
+      star.player =
+        [...found.values()].find((p) => String(p.madden_roster_id) === String(star.rosterId)) ??
+        lookupPlayerForTrade(found, star.name, TEAMS[normalizeAbbr(teamA.abbr)]?.fullName);
+      star.art = await getRecapArt(star.player);
+    } catch (err) {
+      console.error(`[SCOREBUG] star lookup failed: ${err.message}`); // the card falls back to the team logo
+    }
+  }
+  return { round, performers };
+}
+
 // Top passer/rusher/receiver for one game, read from WeeklyStats.
 export async function getGameContributors(scheduleId, cycle, seasonNumber, week) {
   const rows = await fetchGameStatsRows(scheduleId, cycle, seasonNumber, week);
@@ -133,7 +209,7 @@ export async function getGameContributors(scheduleId, cycle, seasonNumber, week)
     contributors.push({
       name: passer.player_full_name,
       team: passer.team_abbrName,
-      line: `${passer.pass_yds ?? 0} yds · ${passer.pass_tds ?? 0} TD · ${passer.pass_ints ?? 0} INT`,
+      line: LINES.pass(passer),
     });
   }
 
@@ -142,7 +218,7 @@ export async function getGameContributors(scheduleId, cycle, seasonNumber, week)
     contributors.push({
       name: rusher.player_full_name,
       team: rusher.team_abbrName,
-      line: `${rusher.rush_yds ?? 0} yds · ${rusher.rush_tds ?? 0} TD · ${rusher.rush_att ?? 0} car`,
+      line: LINES.rush(rusher),
     });
   }
 
@@ -151,7 +227,7 @@ export async function getGameContributors(scheduleId, cycle, seasonNumber, week)
     contributors.push({
       name: receiver.player_full_name,
       team: receiver.team_abbrName,
-      line: `${receiver.rec_catches ?? 0} rec · ${receiver.rec_yds ?? 0} yds · ${receiver.rec_tds ?? 0} TD`,
+      line: LINES.rec(receiver),
     });
   }
 
@@ -190,8 +266,8 @@ export async function buildScorebugAttachments(scoresData, standingsRows) {
       : { abbr: homeAbbr, score: g.homeScore, record: recordFor(standingsRows, homeAbbr) };
 
     try {
-      const contributors = await getGameContributors(g.scheduleId, g.cycle, scoresData.season, week);
-      const png = await renderScorebugCard({ week, teamA, teamB, contributors });
+      const details = await getCardDetails({ scheduleId: g.scheduleId, cycle: g.cycle, season: scoresData.season, week }, teamA, teamB);
+      const png = await renderScorebugCard({ week, teamA, teamB, ...details });
       attachments.push(
         new AttachmentBuilder(png, {
           name: `scorebug-${awayAbbr}-${homeAbbr}-wk${week ?? "x"}.png`,

@@ -55,3 +55,18 @@ test("fantasy reads of big tables are reused after their own cache runs out", as
   await getPlayers("M27");
   assert.equal(count("GET entities/Player"), 1);
 });
+test("recap art is bytes when the Vault has a picture, otherwise null", async () => {
+  const { getRecapArt } = await import("./vault.js");
+  const player = { madden_roster_id: 55, player_fullName: "Jo Test" }, real = globalThis.fetch;
+  try {
+    const seen = [];
+    globalThis.fetch = async (url) => { seen.push(url); return new Response("jpg", { headers: { "content-type": "image/jpeg" } }); };
+    assert.equal(String(await getRecapArt(player)), "jpg");
+    assert.ok(seen[0].endsWith("/recap-art/55?player=Jo%20Test"));
+    assert.equal(await getRecapArt({}), null);
+    for (const reply of [() => Response.json({}, { status: 404 }), () => Response.json([]), () => { throw new Error("offline"); }]) {
+      globalThis.fetch = async () => reply();
+      assert.equal(await getRecapArt(player), null);
+    }
+  } finally { globalThis.fetch = real; }
+});

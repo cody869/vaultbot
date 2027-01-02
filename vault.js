@@ -106,6 +106,21 @@ changes.setSource(async () => {
   return { status: res.status, body: await res.json().catch(() => null) };
 });
 
+/** The player's newest recap art as JPEG bytes, or null when there is none or the Vault can't say. */
+export async function getRecapArt(player) {
+  if (!player?.madden_roster_id) return null;
+  try {
+    const res = await fetch(
+      `${SERVER}/api/apps/${APP_ID}/recap-art/${player.madden_roster_id}?player=${encodeURIComponent(player.player_fullName ?? "")}`,
+      { headers: authHeaders(), signal: AbortSignal.timeout(6_000) }
+    );
+    if (!res.ok || !/^image\//.test(res.headers.get("content-type") ?? "")) return null;
+    return Buffer.from(await res.arrayBuffer());
+  } catch {
+    return null;
+  }
+}
+
 // --- helpers -------------------------------------------------------------
 
 // Generic short-TTL memoizer for a watcher's own periodic "scan the whole
@@ -651,7 +666,7 @@ export async function getTradeBlock(team) {
     filtered = filtered.map((e) => {
       if (e.entry_type === "pick") return e;
       const p = byId.get(e.player_id) || lookupPlayerForTrade(byName, e.player_fullName, e.team_name);
-      return p ? { ...e, player_age: p.player_age ?? null, player_devTrait: p.player_devTrait ?? null, portraitId: p.portraitId ?? null } : e;
+      return p ? { ...e, player_age: p.player_age ?? null, player_devTrait: p.player_devTrait ?? null, portraitId: p.portraitId ?? null, ea_draft_class: p.ea_draft_class ?? null, madden_roster_id: p.madden_roster_id ?? null } : e;
     });
   } catch (err) {
     console.error("[TRADEBLOCK] player lookup failed:", err.message);
@@ -827,94 +842,6 @@ export async function getRosterFor(playerFullName) {
   } catch {
     return null;
   }
-}
-
-// --- player stat views (used by the /player dropdown) --------------------
-
-// Short-lived cache so flipping between dropdown views doesn't refetch.
-const _statCache = new Map(); // key -> { at, data }
-const STAT_TTL_MS = 120_000;
-
-function cachedStats(key) {
-  const hit = _statCache.get(key);
-  if (hit && Date.now() - hit.at < STAT_TTL_MS) return hit.data;
-  return null;
-}
-function putStats(key, data) {
-  _statCache.set(key, { at: Date.now(), data });
-  return data;
-}
-
-// Per-week stat lines for a player in the current cycle, newest week first.
-// Returns { season, weeks: [...] } for the latest season that has data.
-export async function getPlayerWeeklyStats(playerFullName) {
-  const cycle = await getCurrentCycle();
-  const key = `weekly:${cycle}:${playerFullName}`;
-  const hit = cachedStats(key);
-  if (hit) return hit;
-
-  const rows = await listMatching(
-    "WeeklyStats",
-    { cycle, player_full_name: playerFullName },
-    (r) =>
-      (!r.cycle || r.cycle === cycle) &&
-      nameMatches(r.player_full_name, playerFullName),
-    { limit: 500, broadLimit: 10000 }
-  );
-
-  if (!rows.length) return putStats(key, { season: null, weeks: [] });
-
-  const season = Math.max(...rows.map((r) => r.season_index ?? 0));
-  const weeks = rows
-    .filter((r) => (r.season_index ?? 0) === season)
-    .sort((a, b) => (b.week_index ?? 0) - (a.week_index ?? 0));
-
-  return putStats(key, { season, weeks });
-}
-
-// Season totals for a player, merged across the four stat entities.
-// Returns [{ season, gamesPlayed, passing, rushing, receiving, defense }, ...]
-// sorted newest season first.
-export async function getPlayerSeasonStats(playerFullName) {
-  const cycle = await getCurrentCycle();
-  const key = `season:${cycle}:${playerFullName}`;
-  const hit = cachedStats(key);
-  if (hit) return hit;
-
-  const entities = [
-    ["passing", "PassingStat"],
-    ["rushing", "RushingStat"],
-    ["receiving", "ReceivingStat"],
-    ["defense", "DefenseStat"],
-  ];
-
-  const bySeason = new Map();
-
-  for (const [bucket, entity] of entities) {
-    let rows = [];
-    try {
-      rows = await listMatching(
-        entity,
-        { cycle, player_fullName: playerFullName },
-        (r) =>
-          (!r.cycle || r.cycle === cycle) &&
-          nameMatches(r.player_fullName, playerFullName),
-        { limit: 200, broadLimit: 8000 }
-      );
-    } catch (err) {
-      console.error(`[STATS] ${entity} read failed:`, err.message);
-    }
-    for (const r of rows) {
-      const s = r.season_number ?? 0;
-      if (!bySeason.has(s)) bySeason.set(s, { season: s, gamesPlayed: 0 });
-      const slot = bySeason.get(s);
-      slot[bucket] = r;
-      slot.gamesPlayed = Math.max(slot.gamesPlayed, r.gamesPlayed ?? 0);
-    }
-  }
-
-  const out = [...bySeason.values()].sort((a, b) => b.season - a.season);
-  return putStats(key, out);
 }
 
 // Recent trade submissions, newest first.

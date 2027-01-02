@@ -1,274 +1,70 @@
-// scorebugCard.js
+// scorebugCard.js — the final score graphic, drawn 1500 wide in the /player card's style.
 //
-// Renders a diagonal-split final-score card (Satori -> PNG via resvg).
-// No headless browser -- fast enough to call once per completed game.
+//   regular season   a scoreboard: winner on top, loser below, top performers beside them
+//   playoffs         the winner's best player next to the score, titled with the round's name
 //
-// Usage:
-//   const { renderScorebugCard } = require('./scorebugCard');
 //   const png = await renderScorebugCard({
 //     week: 5,
-//     teamA: { abbr: 'NE',  score: 27, record: '3-1' }, // left side
-//     teamB: { abbr: 'JAX', score: 20, record: '2-2' }, // right side
-//     contributors: [                                    // optional
-//       { name: 'J. Allen', team: 'NE', line: '312 yds · 3 TD · 1 INT' },
-//       { name: 'I. Pacheco', team: 'JAX', line: '63 yds · 1 TD · 17 car' },
-//     ],
+//     teamA: { abbr: 'NE',  score: 27, record: '3-1' },   // the winner
+//     teamB: { abbr: 'JAX', score: 20, record: '2-2' },
+//     contributors: [{ name, team, line }],               // regular season, 0 to 3
+//     round: 'Super Bowl',                                // playoffs only
+//     performers: { star: { name, line, player, art }, second: { name, line }, other: { name, line } },
 //   });
-//   fs.writeFileSync('out.png', png);
 //
-// Convention: pass the WINNER as teamA (left side gets the bolder
-// treatment implicitly via card order) -- sort by score before calling.
-// When `contributors` is present (1-3 entries), the card grows a footer
-// strip below the scorebug with a name/team/stat-line chip per entry. With
-// no contributors, the card is just the original compact scorebug.
+// scorebugHelper.js's getCardDetails() gives everything after the two teams.
+// Anything missing is left out: with no photo of the star, the team's logo takes that place.
 
-import satori from 'satori';
-import { Resvg } from '@resvg/resvg-js';
-import { getTeam } from './teamLogos.js';
-import { loadFonts, loadLogoDataUri } from './cardKit.js';
+import { mix, draw } from './svgKit.js';
+import { facts, text, fitted, label, small, slab, arena, edgedLogo, portrait, cropArt, cut, page } from './collectorCard.js';
 
-const W = 900;
-const CARD_H = 200; // height of the scorebug portion itself, always this
-const STRIP_H = 92;  // added height when contributors are present
-const SEAM_ANGLE = 10;
-const LOGO_SIZE = 480;
+const W = 1500, WHITE = '#FFFFFF', INK = '#07090C';
+const look = ({ abbr }) => facts({}, { team_abbrName: abbr });
 
-function seamRectGeometry(angleDeg, size = 700) {
-  const rad = (angleDeg * Math.PI) / 180;
-  const cx = W / 2 + (size / 2) * Math.cos(rad);
-  const cy = CARD_H / 2 + (size / 2) * Math.sin(rad);
-  return { left: cx - size / 2, top: cy - size / 2, size };
-}
-
-// Lays out however many contributor chips are given (1-3) into evenly
-// spaced columns across the strip width.
-function contributorChips(contributors) {
-  const margin = 24;
-  const usable = W - margin * 2;
-  const colWidth = usable / contributors.length;
-  return contributors.map((c, i) => ({
-    type: 'div',
-    props: {
-      style: {
-        position: 'absolute', display: 'flex', flexDirection: 'column',
-        top: 20, left: margin + i * colWidth, width: colWidth - 16
-      },
-      children: [
-        {
-          type: 'div',
-          props: {
-            style: { display: 'flex', color: '#FFFFFF', fontFamily: 'Barlow', fontSize: 17 },
-            children: `${c.name} — ${c.team}`
-          }
-        },
-        {
-          type: 'div',
-          props: {
-            style: { display: 'flex', color: 'rgba(255,255,255,0.6)', fontFamily: 'Barlow', fontSize: 15, marginTop: 4 },
-            children: c.line
-          }
-        }
-      ]
-    }
-  }));
-}
-
-/**
- * @param {object} game
- * @param {number} game.week
- * @param {{abbr: string, score: number, record?: string, logoUrl?: string}} game.teamA - left side
- * @param {{abbr: string, score: number, record?: string, logoUrl?: string}} game.teamB - right side
- * @param {{name: string, team: string, line: string}[]} [game.contributors] - optional, 1-3 entries
- * @returns {Promise<Buffer>} PNG bytes
- */
-async function renderScorebugCard(game) {
-  const { week, teamA, teamB, contributors } = game;
-  const A = { ...getTeam(teamA.abbr), ...teamA };
-  const B = { ...getTeam(teamB.abbr), ...teamB };
-  const hasStrip = Array.isArray(contributors) && contributors.length > 0;
-  const H = hasStrip ? CARD_H + STRIP_H : CARD_H;
-
-  const [fonts, logoA, logoB] = await Promise.all([
-    loadFonts(),
-    loadLogoDataUri(A.logoUrl),
-    loadLogoDataUri(B.logoUrl)
-  ]);
-
-  const seam = seamRectGeometry(SEAM_ANGLE);
-
-  const scorebug = {
-    type: 'div',
-    props: {
-      style: {
-        width: W, height: CARD_H, display: 'flex', position: 'relative',
-        overflow: 'hidden', background: `linear-gradient(90deg, ${A.color} 0%, #000000 78%)`
-      },
-      children: [
-        {
-          type: 'div',
-          props: {
-            style: {
-              position: 'absolute', display: 'flex',
-              width: seam.size, height: seam.size,
-              top: seam.top, left: seam.left,
-              transform: `rotate(${SEAM_ANGLE}deg)`,
-              background: `linear-gradient(90deg, #000000 22%, ${B.color} 100%)`
-            }
-          }
-        },
-        {
-          type: 'img',
-          props: {
-            src: logoA, width: LOGO_SIZE, height: LOGO_SIZE,
-            style: {
-              position: 'absolute',
-              top: (CARD_H - LOGO_SIZE) / 2, left: -LOGO_SIZE * 0.15,
-              opacity: 0.2
-            }
-          }
-        },
-        {
-          type: 'img',
-          props: {
-            src: logoB, width: LOGO_SIZE, height: LOGO_SIZE,
-            style: {
-              position: 'absolute',
-              top: (CARD_H - LOGO_SIZE) / 2, right: -LOGO_SIZE * 0.15,
-              opacity: 0.2
-            }
-          }
-        },
-        A.record && {
-          type: 'div',
-          props: {
-            style: {
-              position: 'absolute', display: 'flex', top: 14, left: 14,
-              background: '#C60C30', color: '#FFFFFF', fontFamily: 'Barlow',
-              fontSize: 20, padding: '4px 10px', borderRadius: 4
-            },
-            children: A.record
-          }
-        },
-        B.record && {
-          type: 'div',
-          props: {
-            style: {
-              position: 'absolute', display: 'flex', bottom: 14, right: 14,
-              background: '#FFB612', color: '#111111', fontFamily: 'Barlow',
-              fontSize: 20, padding: '4px 10px', borderRadius: 4
-            },
-            children: B.record
-          }
-        },
-        {
-          type: 'div',
-          props: {
-            style: {
-              position: 'absolute', display: 'flex', top: 40, left: 110,
-              fontSize: 92, fontFamily: 'Anton', color: '#FFFFFF'
-            },
-            children: String(A.score)
-          }
-        },
-        {
-          type: 'div',
-          props: {
-            style: {
-              position: 'absolute', display: 'flex', top: 40, right: 90,
-              fontSize: 92, fontFamily: 'Anton', color: '#FFFFFF'
-            },
-            children: String(B.score)
-          }
-        },
-        {
-          type: 'div',
-          props: {
-            style: {
-              position: 'absolute', display: 'flex',
-              top: '50%', left: '50%',
-              transform: 'translate(-50%, -50%)'
-            },
-            children: {
-              type: 'div',
-              props: {
-                style: {
-                  display: 'flex',
-                  background: '#D4A843', color: '#0C2340',
-                  fontFamily: 'Barlow', fontSize: 22,
-                  padding: '6px 16px', letterSpacing: 1
-                },
-                children: 'FINAL'
-              }
-            }
-          }
-        },
-        week != null && {
-          type: 'div',
-          props: {
-            style: {
-              position: 'absolute', display: 'flex', top: 14, left: '50%',
-              transform: 'translateX(-50%)',
-              color: 'rgba(255,255,255,0.75)', fontFamily: 'Barlow', fontSize: 16,
-              letterSpacing: 2
-            },
-            children: `WEEK ${week}`
-          }
-        }
-      ].filter(Boolean)
-    }
+function scoreboard({ week, teamA, teamB, contributors }) {
+  const a = look(teamA), b = look(teamB), people = (contributors ?? []).slice(0, 3);
+  const edge = people.length ? 950 : 1180, tie = teamA.score === teamB.score; // where the two rows end
+  const row = (c, t, y, key) => {
+    const won = tie || key === 'a', main = won ? WHITE : '#D5DAE2';
+    return `<rect x="20" y="${y}" width="${edge - 20}" height="220" fill="${mix(c.team, '#03070A', won ? 0.35 : 0.72)}"/><path d="M${edge - 310} ${y}H${edge}V${y + 220}H${edge - 390}Z" opacity=".28"/>
+      ${edgedLogo(c, 54, y + 22, 200, 176, key)}${slab(c.badge, 290, y + 120, 84, edge - 560, { anchor: 'start', fill: main })}
+      ${t.record ? text(t.record, 292, y + 174, 40, small(700, won ? WHITE : '#C3CAD4', 'start')) : ''}${fitted(t.score, edge - 135, y + 180, 200, 230, { fill: won ? WHITE : '#A9B1BD' })}`;
   };
-
-  const children = [scorebug];
-  if (hasStrip) {
-    children.push({
-      type: 'div',
-      props: {
-        style: { width: W, height: STRIP_H, display: 'flex', position: 'relative', background: '#12161C' },
-        children: [
-          {
-            type: 'div',
-            props: {
-              style: {
-                position: 'absolute', display: 'flex', top: 0, left: 0,
-                width: W, height: 1, background: 'rgba(212,168,67,0.4)'
-              }
-            }
-          },
-          ...contributorChips(contributors)
-        ]
-      }
-    });
-  }
-
-  // Satori doesn't reliably clip a rotated child through two nested
-  // overflow:hidden boundaries -- confirmed by direct testing, it silently
-  // leaves a strip of the base color uncovered at the bottom edge. The
-  // outer wrapper (for stacking the strip under the scorebug) was
-  // introducing exactly that second boundary even when there's no strip
-  // to stack, so skip it entirely in the common no-strip case and put the
-  // border/radius/clip directly on the single card div instead.
-  let tree;
-  if (hasStrip) {
-    tree = {
-      type: 'div',
-      props: {
-        style: {
-          width: W, height: H, display: 'flex', flexDirection: 'column',
-          position: 'relative', overflow: 'hidden', borderRadius: 10,
-          border: '3px solid #D4A843'
-        },
-        children
-      }
-    };
-  } else {
-    scorebug.props.style.borderRadius = 10;
-    scorebug.props.style.border = '3px solid #D4A843';
-    tree = scorebug;
-  }
-
-  const svg = await satori(tree, { width: W, height: H, fonts });
-  const resvg = new Resvg(svg, { fitTo: { mode: 'width', value: W * 2 } });
-  return resvg.render().asPng();
+  const title = week != null ? `Week ${week}` : '';
+  const side = people.length
+    ? `${label('Final', 984, 68, 28, WHITE, 6, 200, 'start')}${label(title, 1450, 68, 26, '#C3CAD4', 4, 240, 'end')}<rect x="984" y="88" width="466" height="3" fill="#fff" opacity=".25"/>
+      ${people.map((p, i) => {
+        const y = 104 + i * 118 + (3 - people.length) * 30, c = look({ abbr: p.team });
+        return `${edgedLogo(c, 984, y + 16, 84, 74, `p${i}`)}${fitted(p.name, 1092, y + 48, 42, 360, small(800, WHITE, 'start'))}${fitted(p.line, 1092, y + 88, 32, 360, small(600, '#DDE2EA', 'start'))}`;
+      }).join('')}`
+    : `${label('Final', 1330, 232, 42, WHITE, 8, 250)}${label(title, 1330, 286, 30, '#C3CAD4', 4, 250)}`;
+  return page(480, a, b, `${row(a, teamA, 20, 'a')}${row(b, teamB, 240, 'b')}<rect x="20" y="237" width="${edge - 20}" height="6" fill="#fff"/><rect x="${edge - 3}" y="20" width="6" height="440" fill="#fff"/>${side}`);
 }
 
-export { renderScorebugCard };
+async function playoff({ round, teamA, teamB, performers = {} }) {
+  const a = look(teamA), b = look(teamB), { star, second, other } = performers;
+  const hero = star && facts(star.player ?? { player_fullName: star.name }, { team_abbrName: teamA.abbr });
+  const scene = star?.art ? await cropArt(star.art).catch((err) => console.error(`[SCOREBUG] recap art unusable: ${err.message}`)) : null;
+  const photo = !scene && star?.player ? await portrait(hero) : null;
+  const left = 'M20 20H1070L984 780H20Z', right = 'M1070 20H1480V780H984Z';
+  const figure = scene
+    ? `<defs><linearGradient id="fade"><stop offset=".7" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient><mask id="soft"><rect x="20" y="20" width="620" height="760" fill="url(#fade)"/></mask></defs>
+      <image href="${scene}" x="20" y="20" width="620" height="760" preserveAspectRatio="xMidYMin slice" mask="url(#soft)"/>`
+    : photo ? `<image href="${photo}" x="-20" y="120" width="660" height="660"/>` : edgedLogo(a, 77, 180, 480, 420, 'h');
+  const box = (p, x, w) => (p ? `<path d="${cut(x, 668, w, 88, 14)}" fill="#05070A" opacity=".72"/>${fitted(p.name, x + w / 2, 706, 34, w - 24)}${fitted(p.line, x + w / 2, 741, 28, w - 24, small(600, '#DDE2EA'))}` : '');
+  const gold = round === 'Super Bowl' ? '#F9C23C' : WHITE;
+  return page(800, a, b, `${arena(a, left, 20, 20, 1070, 440, 0.32, 'a')}${arena(b, right, 980, 20, 500, 400, 0.55, 'b')}
+    ${scene ? '' : `<g opacity=".16">${edgedLogo(a, 430, 130, 640, 560, 'w')}</g>`}${figure}
+    <defs><linearGradient id="ground" x1="0" y1="0" x2="0" y2="1"><stop offset=".6" stop-color="${a.dark}" stop-opacity="0"/><stop offset="1" stop-color="${a.dark}"/></linearGradient></defs><path d="${left}" fill="url(#ground)"/>
+    ${star ? `<path d="M44 658L74 628H560L590 658V756H44Z" fill="${a.dark}" stroke="${hero.trim}" stroke-width="4"/>${slab(star.name, 317, 690, 50, 490)}${fitted(star.line, 317, 737, 34, 500, small(700, WHITE))}` : ''}
+    ${edgedLogo(a, 622, 190, 110, 97, 'l')}${slab(a.badge, 750, 262, 74, 250, { anchor: 'start' })}${fitted(teamA.score, 812, 560, 320, 370)}${teamA.record ? text(teamA.record, 812, 622, 42, small(700, WHITE)) : ''}
+    <path d="M1070 20L984 780" stroke="#fff" stroke-width="6"/>${edgedLogo(b, 1180, 180, 170, 150, 'r')}${fitted(teamB.score, 1262, 506, 190, 330, { fill: '#C3CAD4' })}
+    ${slab(b.badge, 1254, 574, 46, 340, { fill: '#DDE2EA' })}${teamB.record ? text(teamB.record, 1250, 622, 36, small(700, '#C3CAD4')) : ''}
+    ${box(second, 626, 348)}${box(other, 1032, 418)}
+    <path d="M330 20H1170L1118 128H382Z" fill="#05070A" stroke="${gold}" stroke-width="4"/>${slab(round, 750, 103, 80, 690)}<path d="M634 128H866L842 166H658Z" fill="${gold}"/>${label('Final', 753, 156, 25, INK, 6, 170)}`);
+}
+
+/** @returns {Promise<Buffer>} PNG bytes */
+export async function renderScorebugCard(game) {
+  return draw(game.round ? await playoff(game) : scoreboard(game), W).asPng();
+}

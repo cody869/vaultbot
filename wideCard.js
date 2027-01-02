@@ -18,11 +18,8 @@ export const WIDE = 800;
 export const PAD = 24;
 export const INNER = WIDE - PAD * 2;
 export const BG = '#111113';
-export const PANEL = '#1B1B1E';
 export const INK = '#F3F2EC';
 export const QUIET = '#A6A29B';
-export const DIM = '#77746F';
-export const LINE = '1px solid #2F2E33';
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 export const SHIELD = here('./logos/XCFL.png');
@@ -53,10 +50,6 @@ export function fitWide(text, width, max) {
 
 export const quiet = (text, style = {}) => div({ fontSize: 15, color: QUIET, ...style }, String(text));
 
-/** One line of text that ends in an ellipsis instead of wrapping. */
-export const oneLine = (text, width, style = {}) =>
-  ({ type: 'div', props: { style: { display: 'block', width, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', ...style }, children: String(text) } });
-
 /** Section title. */
 export const heading = (text, style = {}) => wide(String(text).toUpperCase(), 15, { marginBottom: 12, letterSpacing: -0.2, ...style });
 
@@ -86,7 +79,7 @@ export function colorLook(hex) {
 }
 
 // Second team colours, for trim. The first ones are in teamLogos.js.
-const SECOND = {
+export const SECOND = {
   ARI: '#FFB612', ATL: '#A5ACAF', BAL: '#9E7C0C', BUF: '#C60C30', CAR: '#BFC0BF', CHI: '#DD4814', CIN: '#F4F3EE', CLE: '#FF3C00',
   DAL: '#869397', DEN: '#0A2343', DET: '#B0B7BC', GB: '#FFB612', HOU: '#A71930', IND: '#A2AAAD', JAX: '#D7A22A', KC: '#FFB81C',
   LAC: '#FFC20E', LAR: '#FFA300', LV: '#A5ACAF', MIA: '#FC4C02', MIN: '#FFC62F', NE: '#C60C30', NO: '#F4F3EE', NYG: '#A71930',
@@ -108,6 +101,26 @@ export async function teamLook(teamName) {
 
 // --- players ---------------------------------------------------------------
 
+const SUFFIX = /^(jr|sr|ii|iii|iv|v|vi)\.?$/i;
+
+/** "Byron Murphy II" -> ["Byron", "Murphy II"]. A single name has no first part. */
+export function splitName(full) {
+  const parts = String(full || 'Unknown').trim().split(/\s+/);
+  const keep = parts.length > 2 && SUFFIX.test(parts[parts.length - 1]) ? 2 : 1;
+  return [parts.slice(0, -keep).join(' '), parts.slice(-keep).join(' ')];
+}
+
+/** Inches, or text, as 6'2". */
+export function heightText(h) {
+  if (h == null || h === '') return '—';
+  if (!/^\d+$/.test(String(h).trim())) return String(h);
+  const inches = parseInt(h, 10);
+  return `${Math.floor(inches / 12)}'${inches % 12}"`;
+}
+
+/** Jersey number as text, or null. */
+export const numberOf = (p) => (/^\d{1,2}$/.test(String(p.player_jerseyNum ?? '').trim()) ? String(p.player_jerseyNum).trim() : null);
+
 // Same portrait sources as the app's PlayerPortrait.jsx: M27 face-cropped
 // first, then the M26 image.
 const PORTRAITS = [
@@ -128,9 +141,6 @@ export async function loadPortrait(portraitId) {
   return null;
 }
 
-/** Portraits for several players, in order. A missing one is null (drawn as initials). */
-export const loadFaces = (players) => Promise.all(players.map((p) => loadPortrait(p?.portraitId)));
-
 const DEV = { 3: ['X-Factor', '#FF7A70'], 2: ['Superstar', '#F2C94C'], 1: ['Star', '#C9D1DC'] };
 /** { label, color } for a dev trait given as a number or a word; null for a normal player. */
 export function devTrait(raw) {
@@ -139,19 +149,6 @@ export function devTrait(raw) {
   return level ? { label: DEV[level][0], color: DEV[level][1] } : null;
 }
 
-export function devText(raw, size = 14, style = {}) {
-  const d = devTrait(raw);
-  return d ? div({ fontSize: size, color: d.color, ...style }, d.label) : null;
-}
-
-const TAG = { 'X-Factor': ['#F0564A', '#8E1510', '#FFFFFF'], Superstar: ['#FFDF7E', '#D0921A', BG], Star: ['#F4F7FA', '#98A3B2', BG] };
-/** Dev trait as a lit tag, for use on team colour. */
-export function devTag(raw) {
-  const d = devTrait(raw);
-  if (!d) return null;
-  const [a, b, color] = TAG[d.label];
-  return div({ fontSize: 15, color, padding: '6px 12px', background: `linear-gradient(135deg,${a},${b})`, borderTop: '1px solid rgba(255,255,255,0.65)', boxShadow: `0 0 16px ${a}99` }, d.label);
-}
 
 export const img = (src, width, height = width, style = {}) =>
   ({ type: 'img', props: { src, width, height, style: { objectFit: 'contain', ...style } } });
@@ -170,13 +167,3 @@ export const tile = (photo, name, size, look) =>
 export const bar = (pct, height, color, style = {}) => div({ flex: 1, height, background: 'rgba(0,0,0,0.5)', borderBottom: '1px solid rgba(255,255,255,0.13)', ...style }, [
   div({ width: `${pct}%`, height: height - 1, background: `linear-gradient(180deg,rgba(255,255,255,0.4),rgba(255,255,255,0) 55%),linear-gradient(90deg,${color}99,${color})`, boxShadow: `0 0 9px ${color}88` }, []),
 ]);
-
-/** Rating with its bar. For a range, `at` places the bar's end. */
-export function meter(title, value, width, color, at = value) {
-  const pct = Math.max(3, Math.min(100, ((Number(at) - 30) / 69) * 100));
-  return div({ width, alignItems: 'center', height: 31 }, [
-    div({ width: at === value ? 108 : 126, fontSize: 15, color: QUIET }, title),
-    bar(pct, 9, color),
-    div({ width: at === value ? 38 : 64, justifyContent: 'flex-end', fontSize: 18, color: INK }, String(value)),
-  ]);
-}

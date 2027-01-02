@@ -51,8 +51,7 @@ import {
   getScores,
   getScoreWeeks,
   getRosterFor,
-  getPlayerWeeklyStats,
-  getPlayerSeasonStats,
+  getRecapArt,
   getTeamOverview,
   getTeamStatLeaders,
   getRivalry,
@@ -72,7 +71,7 @@ import {
   gateOf,
   warmProspectCache,
 } from "./draftProspects.js";
-import { renderProspectCard } from "./prospectCard.js";
+import { renderProspectCard, prospectSides } from "./prospectCard.js";
 import { renderPlayerCard } from "./playerCard.js";
 import { renderCompareCard } from "./compareCard.js";
 import { renderTeamCard } from "./teamCard.js";
@@ -93,7 +92,7 @@ import {
   teamUrl,
   routeUrl,
   ROUTES,
-  playerViewRow,
+  prospectFlipRows,
   playerChoicesEmbed,
   scoresEmbed,
   compareEmbed,
@@ -230,45 +229,55 @@ async function cardReply(draw, filename, alt, links, textVersion) {
   }
 }
 
-// Fetch whatever extra data a /player view needs, then render it.
-async function renderPlayerView(player, team, view) {
-  const data = {};
-  if (view === "weekly") {
-    console.log(`[PLAYER] fetching weekly stats for ${player.player_fullName}`);
-    data.weekly = await withTimeout(
-      getPlayerWeeklyStats(player.player_fullName),
-      20_000,
-      "Weekly stats"
-    );
-    console.log(`[PLAYER] weekly rows: ${data.weekly?.weeks?.length ?? 0}`);
-  } else if (view === "season") {
-    console.log(`[PLAYER] fetching season stats for ${player.player_fullName}`);
-    data.season = await withTimeout(
-      getPlayerSeasonStats(player.player_fullName),
-      20_000,
-      "Season stats"
-    );
-    console.log(`[PLAYER] season rows: ${Array.isArray(data.season) ? data.season.length : 0}`);
-  }
-  // The card image, with the view dropdown under it. If rendering fails for
-  // any reason, fall back to the text card so /player still answers.
+// The /player card, both sides in one picture.
+async function renderPlayerView(player, team) {
+  // If rendering fails for any reason, fall back to the text card so /player still answers.
   try {
-    const png = await withTimeout(renderPlayerCard(player, team, view, data), 20_000, "Player card");
-    const filename = `player-${player.id}-${view}.jpg`;
-    console.log(`[PLAYER] rendered "${view}" card for ${player.player_fullName}`);
+    const png = await withTimeout(renderPlayerCard(player, team, await getRecapArt(player)), 20_000, "Player card");
+    const filename = `player-${player.id}.webp`;
+    console.log(`[PLAYER] rendered card for ${player.player_fullName}`);
     return {
       content: `-# [View on XCFL Vault](<${playerUrl(player.player_fullName)}>)`,
       embeds: [],
-      // attachments: [] drops the previous view's image when the dropdown
-      // edits the message in place.
+      // attachments: [] drops the old picture when an older card
+      // is updated in place.
       attachments: [],
       files: [new AttachmentBuilder(png, { name: filename })],
-      components: [playerViewRow(player.id, view)],
+      components: [],
     };
   } catch (err) {
     console.error(`[PLAYER] card render failed, using text card: ${err.message}`);
-    const payload = playerEmbed(player, team, view, data);
+    const payload = playerEmbed(player, team);
     return { ...payload, attachments: [] };
+  }
+}
+
+// One side of a /prospect card, with buttons to its others.
+async function renderProspectView(prospect, side) {
+  const gate = gateOf(prospect);
+  const jpg = await withTimeout(renderProspectCard(prospect, gate, side), 20_000, "Prospect card");
+  // Plain attachment, not an embed image: Discord shrinks embed images,
+  // and this card is meant to be seen at full size.
+  return {
+    attachments: [], // drops the side it replaces
+    files: [new AttachmentBuilder(jpg, { name: `prospect-${prospect.id}-${side}.jpg` })],
+    components: prospectFlipRows(prospect.id, prospectSides(prospect, gate), side),
+  };
+}
+
+async function handleProspectFlip(interaction) {
+  await interaction.deferUpdate();
+  try {
+    const [, id, side] = interaction.customId.split(":");
+    const prospect = await getProspectById(id);
+    if (!prospect) {
+      await interaction.editReply({ content: "That prospect is no longer on the board.", components: [] });
+      return;
+    }
+    await interaction.editReply(await renderProspectView(prospect, side));
+  } catch (err) {
+    console.error("Prospect flip error:", err);
+    await interaction.followUp({ content: "Could not turn the card over. Try again in a moment.", ephemeral: true }).catch(() => {});
   }
 }
 
@@ -327,13 +336,13 @@ async function handleTeamStatsViewSelect(interaction) {
   }
 }
 
-// The Overview / Full Ratings / Weekly / Season dropdown under a player card.
-async function handlePlayerViewSelect(interaction) {
+// Player cards used to have a dropdown and a Flip button. Using either on an
+// older post swaps it for the current card, which needs neither.
+async function handlePlayerView(interaction) {
   // Edit the existing message in place rather than posting a new one.
   await interaction.deferUpdate();
   try {
-    const playerId = interaction.customId.split(":")[1];
-    const view = interaction.values?.[0] ?? "overview";
+    const [, playerId] = interaction.customId.split(":");
     const player = await getPlayerById(playerId);
     if (!player) {
       await interaction.editReply({
@@ -344,12 +353,12 @@ async function handlePlayerViewSelect(interaction) {
       return;
     }
     const team = await getRosterFor(player.player_fullName);
-    await interaction.editReply(await renderPlayerView(player, team, view));
+    await interaction.editReply(await renderPlayerView(player, team));
   } catch (err) {
     console.error("Player view error:", err);
     try {
       await interaction.followUp({
-        content: `${err.message || "Could not switch views."}`,
+        content: `${err.message || "Could not update the card."}`,
         ephemeral: true,
       });
     } catch {}
@@ -510,12 +519,17 @@ client.on(Events.InteractionCreate, async (interaction) => {
     return;
   }
 
-  // Player card view switcher — must be checked before the trade handler.
+  // Controls on older player cards — must be checked before the trade handler.
   if (
-    interaction.isStringSelectMenu() &&
-    interaction.customId.startsWith("player_view:")
+    (interaction.isStringSelectMenu() && interaction.customId.startsWith("player_view:")) ||
+    (interaction.isButton() && interaction.customId.startsWith("player_flip:"))
   ) {
-    await handlePlayerViewSelect(interaction);
+    await handlePlayerView(interaction);
+    return;
+  }
+
+  if (interaction.isButton() && interaction.customId.startsWith("prospect_flip:")) {
+    await handleProspectFlip(interaction);
     return;
   }
 
@@ -677,8 +691,8 @@ client.on(Events.InteractionCreate, async (interaction) => {
             15_000,
             "Roster lookup"
           );
-          // playerEmbed returns a full message payload (markdown + dropdown).
-          await interaction.editReply(await renderPlayerView(byId, team, "overview"));
+          // playerEmbed returns a full message payload.
+          await interaction.editReply(await renderPlayerView(byId, team));
           console.log(`[PLAYER] reply sent for ${byId.player_fullName}`);
           break;
         }
@@ -708,7 +722,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
           15_000,
           "Roster lookup"
         );
-        await interaction.editReply(await renderPlayerView(match, team, "overview"));
+        await interaction.editReply(await renderPlayerView(match, team));
         console.log(`[PLAYER] reply sent for ${match.player_fullName}`);
         break;
       }
@@ -741,13 +755,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
           prospect = matches[0];
         }
 
-        const png = await renderProspectCard(prospect, gateOf(prospect));
-        const filename = `prospect-${prospect.id}.jpg`;
-        // Plain attachment, not an embed image: Discord shrinks embed images,
-        // and this card is meant to be seen at full size.
-        await interaction.editReply({
-          files: [new AttachmentBuilder(png, { name: filename })],
-        });
+        await interaction.editReply(await renderProspectView(prospect, "front"));
         console.log(`[PROSPECT] reply sent for ${prospect.player_fullName}`);
         break;
       }

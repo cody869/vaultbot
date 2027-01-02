@@ -7,14 +7,10 @@
 // `entries` are getTradeBlock() rows from vault.js.
 
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
-import { splitName } from './playerCard.js';
 import { playerUrl } from './embeds.js';
-import {
-  div, WIDE, PAD, INNER, QUIET, teamLook, loadFaces, tile, devTag, devText, img, oneLine, wide, fitWide, quiet, heading,
-} from './wideCard.js';
-import { renderStage, wallScene, wallFront, standIn, playerFoil, teamFoil, RAISED, SHADED, GLASS } from './stage.js';
+import { widthOf } from './svgKit.js';
+import { text, fitted, label, small, slab, arena, edgedLogo, page, ticket, miniCard, teamFacts, toJpeg } from './collectorCard.js';
 
-const COL = (INNER - 20) / 2, ROW = 74;
 const ALSO = 12; // as many as their buttons fit: Discord allows five rows
 const isPick = (e) => e.entry_type === 'pick';
 const key = (e) => `${e.player_fullName}|${e.team_name}`.toLowerCase();
@@ -29,22 +25,6 @@ export function blockPlayers(entries) {
   }
   return [...seen.values()].sort((a, b) => (b.player_ovr ?? 0) - (a.player_ovr ?? 0));
 }
-
-const facts = (e) => [e.player_position, e.player_age != null ? `age ${e.player_age}` : null].filter(Boolean).join(', ');
-
-const playerRow = (e, photo, look) => div({ ...GLASS, borderLeft: `4px solid ${playerFoil(e.player_devTrait).bar}`, alignItems: 'center', height: ROW, width: COL, marginBottom: 10 }, [
-  tile(photo, e.player_fullName, ROW - 1, look),
-  div({ flexDirection: 'column', flex: 1, marginLeft: 13 }, [
-    oneLine(e.player_fullName, COL - ROW - 13 - 66, { fontSize: 18 }),
-    div({ marginTop: 4 }, [
-      quiet(facts(e), { fontSize: 14 }),
-      devText(e.player_devTrait, 14, { marginLeft: 10 }),
-    ].filter(Boolean)),
-  ]),
-  wide(e.player_ovr ?? '—', 26, { marginRight: 14 }),
-]);
-
-const grid = (cells) => div({ flexWrap: 'wrap', justifyContent: 'space-between' }, cells);
 
 /** The featured player, the ones pictured under them, and how many are left over. */
 function lineup(entries, star = null) {
@@ -69,57 +49,38 @@ export function posterButtons(entries, star = null) {
   return lead ? [...rows([button(lead)], 1), ...rows(shown.map(button), shown.length > 8 ? 3 : 2)] : [];
 }
 
+// How the others are laid out beside the featured card: [most players, across, card width].
+const GRIDS = [[1, 1, 540], [4, 2, 266], [6, 3, 250], [ALSO, 4, 184]];
+const LEFT = 58, TOP = 182, LEAD = 554, TALL = LEAD * 1.4, GRID = 654, ROOM = 1446 - GRID;
+
+/** Picks in rows across the bottom. */
+function pickRows(picks, c, y) {
+  let x = LEFT, row = 0;
+  const drawn = picks.slice(0, 10).map((e) => {
+    const name = e.pick_label || 'Pick', note = e.pick_notes ? String(e.pick_notes).slice(0, 40) : '';
+    const w = Math.ceil(Math.max(widthOf(text(name, 100, 200, 36, small(800, '#fff', 'start'))), note ? widthOf(text(note, 100, 200, 25, small(600, '#fff', 'start'))) : 0)) + 40;
+    if (x + w > 1442) { x = LEFT; row += 1; }
+    const svg = ticket(x, y + row * 84, w, 70, c.trim, name, { under: note });
+    x += w + 14;
+    return svg;
+  });
+  return { svg: drawn.join(''), height: picks.length ? (row + 1) * 84 + 10 : 0 };
+}
+
 /** @param o { team, owner, entries, star } — `star` is the entry to feature (default: the best player) */
 export async function renderTradeBlockPoster({ team, owner = null, entries, star = null }) {
-  const picks = entries.filter(isPick), { lead, shown, more } = lineup(entries, star);
-  const [look, [photo, ...faces]] = await Promise.all([teamLook(team), loadFaces([lead, ...shown])]);
-  const H = lead ? 560 : 400, PHOTO = 482, textW = 400;
-  const foil = lead ? playerFoil(lead.player_devTrait) : teamFoil(look);
-  const [first, last] = lead ? splitName(lead.player_fullName) : ['', ''];
-  const at = (left, top) => ({ position: 'absolute', left, top, color: '#FFFFFF', ...RAISED });
-
-  const hero = div({ height: H, padding: PAD, color: '#FFFFFF', flexDirection: 'column', justifyContent: 'flex-end' }, [
-    div({ alignItems: 'center', marginBottom: lead ? 14 : 0 }, [
-      look.logo ? img(look.logo, 32, 32, { marginRight: 10 }) : null,
-      div({ fontSize: 19, ...SHADED }, [look.nick, owner].filter(Boolean).join('  ·  ')),
-    ].filter(Boolean)),
-    ...(lead ? [
-      first ? div({ fontSize: 28, marginBottom: 4, ...SHADED }, first) : null,
-      wide(last.toUpperCase(), fitWide(last.toUpperCase(), textW, 62), RAISED),
-      div({ alignItems: 'flex-end', marginTop: 20 }, [
-        wide(lead.player_ovr ?? '—', 78, RAISED),
-        div({ flexDirection: 'column', marginLeft: 16, alignItems: 'flex-start' }, [
-          devTag(lead.player_devTrait),
-          div({ fontSize: 17, marginTop: 8, marginBottom: 3, ...SHADED }, facts(lead)),
-        ].filter(Boolean)),
-      ]),
-    ] : []),
-  ].filter(Boolean));
-
-  return renderStage([
-    hero,
-    shown.length ? div({ flexDirection: 'column', padding: `24px ${PAD}px 0` }, [
-      heading('Also available'),
-      grid(shown.map((e, i) => playerRow(e, faces[i], look))),
-      more > 0 ? quiet(`and ${more} more`, { marginTop: 4 }) : null,
-    ].filter(Boolean)) : null,
-    picks.length ? div({ flexDirection: 'column', padding: `24px ${PAD}px 0` }, [
-      heading('Picks'),
-      div({ flexWrap: 'wrap' }, picks.slice(0, 10).map((e) => div({ ...GLASS, padding: '10px 15px', marginRight: 10, marginBottom: 10, fontSize: 17 }, [
-        div({}, e.pick_label || 'Pick'), e.pick_notes ? div({ color: QUIET, marginLeft: 8 }, String(e.pick_notes).slice(0, 40)) : null,
-      ].filter(Boolean)))),
-    ]) : null,
-    div({ height: PAD - 4 }, []),
-  ].filter(Boolean), {
-    floor: H - 3,
-    scene: wallScene({ height: H, areas: [{ look, foil, from: 0, to: WIDE, light: 560 }] }),
-    front: wallFront({ height: H, foils: [foil], foot: 0.7 }),
-    // The headline stands behind the player.
-    behind: [
-      look.logo && photo ? img(look.logo, 560, 560, { position: 'absolute', left: 330, top: 30, opacity: 0.18 }) : null,
-      wide('ON THE', 86, at(PAD, 24)),
-      wide('BLOCK', fitWide('BLOCK', INNER, 188), at(PAD, 106)),
-    ].filter(Boolean),
-    figures: [lead ? standIn(photo, look, foil, { x: 318, y: H - PHOTO, size: PHOTO, side: -1 }) : null],
-  });
+  const c = teamFacts(team), { lead, shown, more } = lineup(entries, star), bottom = lead ? TOP + TALL + 24 : TOP;
+  const picks = pickRows(entries.filter(isPick), c, bottom), H = Math.max(820, bottom + picks.height + 26 + (more ? 44 : 0));
+  const [, across, w] = GRIDS.find(([most]) => shown.length <= most), down = Math.ceil(shown.length / across);
+  const gapX = across > 1 ? Math.min(26, (ROOM - across * w) / (across - 1)) : 0, gapY = Math.min(26, down > 1 ? (TALL - down * w * 1.4) / (down - 1) : 0);
+  const from = TOP + (TALL - down * w * 1.4 - (down - 1) * gapY) / 2, side = GRID + (ROOM - across * w - (across - 1) * gapX) / 2;
+  const on = { team: { team_name: team } };
+  const cards = await Promise.all([
+    lead ? miniCard(lead, LEFT, TOP, LEAD, 'lead', on) : '',
+    ...shown.map((e, i) => miniCard(e, side + (i % across) * (w + gapX), from + Math.floor(i / across) * (w * 1.4 + gapY), w, `p${i}`, on)),
+  ]);
+  return toJpeg(page(H, c, c, `${arena(c, `M20 20H1480V${H - 20}H20Z`, 20, 20, 1460, 400, 0.5, 'bg')}${slab('On the block', 60, 136, 104, 800, { anchor: 'start' })}
+    ${edgedLogo(c, 1330, 44, 110, 98, 'logo')}${label(c.teamName, 1306, owner ? 94 : 106, 30, c.soft, 5, 440, 'end')}${owner ? fitted(owner, 1302, 132, 32, 430, small(600, '#DDE2EA', 'end')) : ''}
+    ${!shown.length ? edgedLogo(c, 790, 330, 520, 460, 'big') : ''}${cards.join('')}${picks.svg}
+    ${more ? text(`and ${more} more player${more === 1 ? '' : 's'}`, 1442, H - 46, 34, small(700, '#FFFFFF', 'end')) : ''}`), 1500);
 }

@@ -50,7 +50,7 @@ import { isRateLimited } from "./base44Pacer.js";
 import { withFileLock } from "./fileLock.js";
 import { renderScorebugCard } from "./scorebugCard.js";
 import { abbrFromName } from "./emoji.js";
-import { isGameFinal, getGameContributors, getGameStatsCompleteness } from "./scorebugHelper.js";
+import { isGameFinal, getCardDetails, getGameStatsCompleteness } from "./scorebugHelper.js";
 
 const VAULT_URL = process.env.VAULT_PUBLIC_URL || "https://xcfl-companion.com";
 
@@ -236,16 +236,14 @@ async function postCard(client, g, standingsRows) {
     ? { abbr: awayAbbr, score: g.user2_score, record: recordFor(standingsRows, awayAbbr) }
     : { abbr: homeAbbr, score: g.user1_score, record: recordFor(standingsRows, homeAbbr) };
 
-  const png = await renderScorebugCard({
-    week: g.week, teamA, teamB,
-    contributors: await getGameContributors(g.scheduleId, g.cycle, g.season_number, g.week),
-  });
+  const details = await getCardDetails({ scheduleId: g.scheduleId, cycle: g.cycle, season: g.season_number, week: g.week }, teamA, teamB);
+  const png = await renderScorebugCard({ week: g.week, teamA, teamB, ...details });
   const filename = `scorebug-${awayAbbr}-${homeAbbr}-wk${g.week ?? "x"}.png`;
   const file = new AttachmentBuilder(png, { name: filename });
 
   const gameUrl = `${VAULT_URL}/games/${g.id}`;
   const embed = new EmbedBuilder()
-    .setTitle(`${g.awayTeam} @ ${g.homeTeam} — View Recap`)
+    .setTitle(`${details.round ? `${details.round}: ` : ""}${g.awayTeam} @ ${g.homeTeam} — View Recap`)
     .setURL(gameUrl)
     .setColor(0xd4a843)
     .setImage(`attachment://${filename}`);
