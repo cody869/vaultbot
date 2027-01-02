@@ -77,14 +77,6 @@ const FOILS = {
 };
 /** Foil for a player, from their dev trait. Anything else is bronze. */
 export const playerFoil = (raw) => FOILS[devTrait(raw)?.label ?? 'Normal'];
-/** Foil in a team's or school's own colour. */
-export function teamFoil(look) {
-  const c = look.bright, hi = mix(c, '#FFFFFF', 0.7), lo = mix(c, '#000000', 0.62);
-  return {
-    metal: [hi, c, lo, mix(c, '#FFFFFF', 0.35), mix(c, '#FFFFFF', 0.88), c, lo, mix(c, '#FFFFFF', 0.25), hi],
-    ice: [c, mix(c, '#FFFFFF', 0.4), hi, mix(c, '#000000', 0.25), lit(look).accent, mix(c, '#FFFFFF', 0.2)], glow: lit(look).glow, bar: c,
-  };
-}
 export const SILVER = FOILS.Star;
 export const GOLD = FOILS.Superstar;
 

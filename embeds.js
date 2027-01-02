@@ -524,6 +524,14 @@ export function playerFlipRow(playerId, view) {
   );
 }
 
+const PROSPECT_SIDES = { front: "Flip to front", back: "Flip to ratings", report: "Scouting report" };
+/** Buttons to a prospect card's other sides; none when it only has a front. */
+export function prospectFlipRows(prospectId, sides, side) {
+  const others = sides.filter((s) => s !== side);
+  return !others.length ? [] : [new ActionRowBuilder().addComponents(others.map((s) =>
+    new ButtonBuilder().setCustomId(`prospect_flip:${prospectId}:${s}`).setLabel(PROSPECT_SIDES[s]).setStyle(ButtonStyle.Secondary)))];
+}
+
 // Header shared by every view: big title, OVR, bio line.
 function playerHeader(p, teamName) {
   const pos = p.player_position ?? "?";

@@ -73,7 +73,7 @@ import {
   gateOf,
   warmProspectCache,
 } from "./draftProspects.js";
-import { renderProspectCard } from "./prospectCard.js";
+import { renderProspectCard, prospectSides } from "./prospectCard.js";
 import { renderPlayerCard } from "./playerCard.js";
 import { renderCompareCard } from "./compareCard.js";
 import { renderTeamCard } from "./teamCard.js";
@@ -96,6 +96,7 @@ import {
   ROUTES,
   playerViewRow,
   playerFlipRow,
+  prospectFlipRows,
   playerChoicesEmbed,
   scoresEmbed,
   compareEmbed,
@@ -276,6 +277,35 @@ async function renderPlayerView(player, team, view) {
     console.error(`[PLAYER] card render failed, using text card: ${err.message}`);
     const payload = playerEmbed(player, team, view === "back" ? "overview" : view, data);
     return { ...payload, attachments: [] };
+  }
+}
+
+// One side of a /prospect card, with buttons to its others.
+async function renderProspectView(prospect, side) {
+  const gate = gateOf(prospect);
+  const jpg = await withTimeout(renderProspectCard(prospect, gate, side), 20_000, "Prospect card");
+  // Plain attachment, not an embed image: Discord shrinks embed images,
+  // and this card is meant to be seen at full size.
+  return {
+    attachments: [], // drops the side it replaces
+    files: [new AttachmentBuilder(jpg, { name: `prospect-${prospect.id}-${side}.jpg` })],
+    components: prospectFlipRows(prospect.id, prospectSides(prospect, gate), side),
+  };
+}
+
+async function handleProspectFlip(interaction) {
+  await interaction.deferUpdate();
+  try {
+    const [, id, side] = interaction.customId.split(":");
+    const prospect = await getProspectById(id);
+    if (!prospect) {
+      await interaction.editReply({ content: "That prospect is no longer on the board.", components: [] });
+      return;
+    }
+    await interaction.editReply(await renderProspectView(prospect, side));
+  } catch (err) {
+    console.error("Prospect flip error:", err);
+    await interaction.followUp({ content: "Could not turn the card over. Try again in a moment.", ephemeral: true }).catch(() => {});
   }
 }
 
@@ -526,6 +556,11 @@ client.on(Events.InteractionCreate, async (interaction) => {
     return;
   }
 
+  if (interaction.isButton() && interaction.customId.startsWith("prospect_flip:")) {
+    await handleProspectFlip(interaction);
+    return;
+  }
+
   // Team stat leaders (/teamstats) category switcher.
   if (
     interaction.isStringSelectMenu() &&
@@ -748,13 +783,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
           prospect = matches[0];
         }
 
-        const png = await renderProspectCard(prospect, gateOf(prospect));
-        const filename = `prospect-${prospect.id}.jpg`;
-        // Plain attachment, not an embed image: Discord shrinks embed images,
-        // and this card is meant to be seen at full size.
-        await interaction.editReply({
-          files: [new AttachmentBuilder(png, { name: filename })],
-        });
+        await interaction.editReply(await renderProspectView(prospect, "front"));
         console.log(`[PROSPECT] reply sent for ${prospect.player_fullName}`);
         break;
       }

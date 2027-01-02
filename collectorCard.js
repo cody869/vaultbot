@@ -7,6 +7,9 @@
 // The trim shows the dev trait: red foil for X-Factor, gold for Superstar,
 // silver for Star, the team's own colour for everyone else. The layout is
 // fixed, so this writes the SVG directly, as powerCard.js does.
+//
+// The pieces are exported for the graphics that match it; miniCard() is the
+// small card they show players on.
 
 import sharp from 'sharp';
 import { loadLogoDataUri } from './cardKit.js';
@@ -14,6 +17,7 @@ import { normalizeAbbr, abbrFromName } from './emoji.js';
 import { TEAMS } from './teamLogos.js';
 import { fmtMoney, positionGroup } from './embeds.js';
 import { SECOND, devTrait, loadPortrait, splitName, heightText, numberOf } from './wideCard.js';
+import { getRecapArt } from './vault.js';
 import { PANEL_COLORS, CONDENSED, mix, esc, widthOf, dataUri, draw, scoped } from './svgKit.js';
 
 const W = 750, H = 1050;
@@ -45,7 +49,7 @@ const ATHLETIC = ['spd', 'acc', 'agi', 'changeOfDir'];
 const PHYSICAL = [...ATHLETIC, 'str', 'jmp', 'sta', 'tgh', 'inj'];
 
 // [name on the back, shorter name for the front's narrow panels]
-const NAMES = {
+export const NAMES = {
   spd: ['Speed'], acc: ['Acceleration', 'Accel.'], agi: ['Agility'], changeOfDir: ['Change of direction', 'Change dir.'], str: ['Strength'],
   jmp: ['Jumping'], sta: ['Stamina'], tgh: ['Toughness'], inj: ['Injury'], awa: ['Awareness'], playRecog: ['Play recognition', 'Play recog.'],
   throwPower: ['Throw power', 'Power'], shortAcc: ['Short accuracy', 'Short acc.'], midAcc: ['Medium accuracy', 'Mid acc.'], deepAcc: ['Deep accuracy', 'Deep acc.'],
@@ -65,7 +69,7 @@ const apart = (a, b) => [1, 3, 5].reduce((n, i) => n + Math.abs(parseInt(a.slice
 
 /** Everything the drawing needs to know about one player. */
 export function facts(p, team) {
-  const abbr = [normalizeAbbr(team?.team_abbrName ?? p.team_abbrName), abbrFromName(team?.team_name || p.team_name || '')].find((a) => TEAMS[a]) ?? null;
+  const abbr = [normalizeAbbr(team?.team_abbrName), abbrFromName(team?.team_name || ''), normalizeAbbr(p.team_abbrName), abbrFromName(p.team_name || '')].find((a) => TEAMS[a]) ?? null;
   const teamName = abbr ? TEAMS[abbr].fullName ?? (team?.team_name || p.team_name || TEAMS[abbr].name) : 'Free Agent';
   const color = PANEL_COLORS[abbr] ?? '#565B66', second = SECOND[abbr];
   const trait = devTrait(p.player_devTrait)?.label;
@@ -110,10 +114,10 @@ const defs = (c) => {
       <feMerge><feMergeNode in="o"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
     <clipPath id="card"><path d="M56 26H694L724 56V994L694 1024H56L26 994V56Z"/></clipPath></defs>`;
 };
-const foilLine = (d, width = 5) => `<path d="${d}" fill="none" stroke="url(#trim)" stroke-width="${width}"/>`;
+export const foilLine = (d, width = 5) => `<path d="${d}" fill="none" stroke="url(#trim)" stroke-width="${width}"/>`;
 
 /** Floodlights, stands and streaks in the team's colour. */
-function stadium(c) {
+export function stadium(c) {
   const lamp = (x, r) => `<g transform="translate(${x} 318) rotate(${r}) scale(.95)"><path d="M-70 20L-330 620H180L70 20Z" fill="url(#beam)" opacity=".55"/>${[0, 1, 2].map((j) => [0, 1, 2, 3, 4, 5].map((i) =>
     `<circle cx="${-62 + i * 25}" cy="${j * 23}" r="22" fill="${c.team}" opacity=".35"/><circle cx="${-62 + i * 25}" cy="${j * 23}" r="8" fill="#fff"/>`).join('')).join('')}</g>`;
   const crowd = Array.from({ length: 260 }, (_, i) => `<circle cx="${(i * 89) % W}" cy="${590 + ((i * 47) % 190)}" r="2.6" fill="${i % 7 ? c.team : WHITE}" opacity="${0.3 + (i % 4) * 0.12}"/>`).join('');
@@ -123,8 +127,8 @@ function stadium(c) {
     <path d="M0 560Q375 690 750 540V800H0Z" opacity=".5"/><path d="M0 560Q375 690 750 540" stroke="${c.team}" stroke-width="5" fill="none"/><path d="M0 640Q375 760 750 620" stroke="${c.team}" stroke-width="12" opacity=".55" fill="none"/>${crowd}${streaks}`;
 }
 
-const badgeLogo = (c, x, y, w, h) => `<image href="${c.abbr ? dataUri(`./logos/svg/${c.abbr}.svg`, 'svg+xml') : dataUri('./logos/XCFL.png', 'png')}" x="${x}" y="${y}" width="${w}" height="${h}"/>`;
-const wedge = (c, k) => `<g transform="translate(26 26) scale(${k})"><path d="M0 0H282L240 42V60L60 240H42L0 282Z" fill="${c.team}"/><path d="M0 0H252L216 36V50L50 216H36L0 252Z" fill="${c.dark}"/>
+export const badgeLogo = (c, x, y, w, h) => `<image href="${c.logo ?? (c.abbr ? dataUri(`./logos/svg/${c.abbr}.svg`, 'svg+xml') : dataUri('./logos/XCFL.png', 'png'))}" x="${x}" y="${y}" width="${w}" height="${h}"/>`;
+export const wedge = (c, k) => `<g transform="translate(26 26) scale(${k})"><path d="M0 0H282L240 42V60L60 240H42L0 282Z" fill="${c.team}"/><path d="M0 0H252L216 36V50L50 216H36L0 252Z" fill="${c.dark}"/>
   <path d="M262 0L224 38V54L54 224H38L0 262" fill="none" stroke="url(#foil)" stroke-width="5"/><g filter="url(#edge)">${badgeLogo(c, 20, 18, 128, 112)}</g></g>`;
 /** The stadium filling a wider shape on another graphic: `width` from (x, y), starting `from` units down the scene. */
 export const arena = (c, shape, x, y, width, from, dim, key) => scoped(`${defs(c)}<clipPath id="box"><path d="${shape}"/></clipPath><g clip-path="url(#box)">
@@ -134,19 +138,19 @@ export const edgedLogo = (c, x, y, w, h, key) => scoped(`${defs(c)}<g filter="ur
 /** Big slab lettering, as on the name plate. */
 export const slab = (s, x, y, size, room, options = {}) => fitted(String(s).toUpperCase(), x, y, size, room, { font: SLAB, weight: 400, extra: `stroke="${options.fill ?? WHITE}" stroke-width="${size * 0.05}"`, ...options });
 /** Overall, position and number, top right. */
-const corner = (c, size = 42) => `${text(c.p.player_ovr ?? '—', 696, 128, 112, { anchor: 'end', extra: 'transform="skewX(-8) translate(16 0)"' })}
-  ${text([c.pos, c.number && `#${c.number}`].filter(Boolean).join(' ') || '—', 694, 172, size, { anchor: 'end', fill: c.soft, extra: 'transform="skewX(-8) translate(22 0)"' })}
+export const corner = (c, size = 42, main = c.p.player_ovr ?? '—', under = [c.pos, c.number && `#${c.number}`].filter(Boolean).join(' ') || '—') => `${text(main, 696, 128, 112, { anchor: 'end', extra: 'transform="skewX(-8) translate(16 0)"' })}
+  ${text(under, 694, 172, size, { anchor: 'end', fill: c.soft, extra: 'transform="skewX(-8) translate(22 0)"' })}
   ${[0, 1, 2, 3, 4].map((i) => `<path d="M${598 + i * 20} 194l4 -7h11l-4 7z" fill="${i < 2 ? c.trim : WHITE}"/>`).join('')}`;
 const hatch = (x, y, d) => [0, 1, 2].map((i) => `<path d="M${x + d * i * 15} ${y}l${d * (34 - i * 9)} ${-(58 - i * 16)}h${d * 7}l${-d * (34 - i * 9)} ${58 - i * 16}z" fill="url(#trim)" opacity="${0.95 - i * 0.17}"/>`).join('');
 
-/** One side panel of three ratings. `q` mirrors x for the right-hand one. */
-function panel(c, keys, q) {
+/** One side panel of three [value, name] pairs. `q` mirrors x for the right-hand one. */
+export function panel(c, pairs, q) {
   const shape = `M${q(26)} 690L${q(132)} 796V1026`, closed = `${shape}H${q(26)}Z`, x = q(79);
-  return `<path d="${closed}" fill="url(#panel)"/><path d="${closed}" fill="${c.dark}" opacity=".55"/>${foilLine(shape)}${keys.map((k, i) =>
-    text(c.p[k], x, 838 + i * 66, 50) + fitted(NAMES[k][1] ?? NAMES[k][0], x, 858 + i * 66, 20, 94, small(700, c.soft))).join('')}`;
+  return `<path d="${closed}" fill="url(#panel)"/><path d="${closed}" fill="${c.dark}" opacity=".55"/>${foilLine(shape)}${pairs.map(([value, name], i) =>
+    fitted(value, x, 838 + i * 66, 50, 96) + fitted(name, x, 858 + i * 66, 20, 94, small(700, c.soft))).join('')}`;
 }
 
-function plaque(c) {
+export function plaque(c) {
   const shape = `M132 872L178 826H225L259 792H491L525 826H572L618 872V984H132Z`;
   return `<path d="${shape}" fill="${c.dark}"/><path d="${shape}" fill="${c.team}" opacity=".22"/>${hatch(142, 980, 1)}${hatch(608, 980, -1)}${foilLine(shape)}
     ${c.first ? label(c.first, 379, 828, 29, c.soft, 9, 244) : ''}
@@ -154,17 +158,17 @@ function plaque(c) {
     ${label(c.teamName, 378, 966, 23, c.soft, 6, 360)}`;
 }
 
-function tab(c) {
+export function tab(c) {
   const half = Math.max(92, c.badge.length * 11.5 + 34);
   return `<path d="M${349 - half} 1026L${375 - half} 984H${375 + half}L${401 + half} 1026Z" fill="url(#foil)"/>${label(c.badge, 377, 1016, 29, '#0B0D10', 4, half * 2 - 20)}`;
 }
 
-const sheet = (c, inner) => `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${defs(c)}<rect width="${W}" height="${H}"/>
+export const sheet = (c, inner) => `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${defs(c)}<rect width="${W}" height="${H}"/>
   <g clip-path="url(#card)">${inner}</g>${foilLine('M52 16H698L734 52V998L698 1034H52L16 998V52Z')}</svg>`;
 
 // --- the two sides -------------------------------------------------------------
 
-const best = (c, keys) => [...keys].sort((a, b) => c.p[b] - c.p[a]).slice(0, 3);
+const best = (c, keys) => [...keys].sort((a, b) => c.p[b] - c.p[a]).slice(0, 3).map((k) => [c.p[k], NAMES[k][1] ?? NAMES[k][0]]);
 
 function front(c, { art, photo }) {
   const figure = art ? `<rect width="${W}" height="${H}" fill="#04080a"/><image href="${art}" x="26" y="26" width="698" height="850"/>`
@@ -176,7 +180,7 @@ function front(c, { art, photo }) {
     ${panel(c, best(c, c.skills), (x) => x)}${panel(c, best(c, c.athletic), (x) => W - x)}${plaque(c)}${tab(c)}`);
 }
 
-const strip = (c, y, items) => `<rect x="46" y="${y}" width="658" height="64" opacity=".55"/>${items.map(([name, value], i) => {
+export const strip = (c, y, items) => `<rect x="46" y="${y}" width="658" height="64" opacity=".55"/>${items.map(([name, value], i) => {
   const wide = 658 / items.length, x = 46 + wide * (i + 0.5);
   return fitted(value, x, y + 31, 28, wide - 12, small(700, WHITE)) + text(name, x, y + 54, 20, small(600, c.soft));
 }).join('')}`;
@@ -301,6 +305,66 @@ export async function renderCollectorCard(p, team = null, side = 'overview', art
     const scene = art ? await cropArt(art).catch((err) => console.error(`[CARD] recap art unusable: ${err.message}`)) : null;
     svg = front(c, { art: scene, photo: scene ? null : await portrait(c) });
   }
-  const out = draw(svg, W * 2);
+  return toJpeg(svg, W * 2);
+}
+
+/** Draws an SVG `width` pixels wide as a JPEG. */
+export function toJpeg(svg, width) {
+  const out = draw(svg, width);
   return sharp(out.pixels, { raw: { width: out.width, height: out.height, channels: 4 } }).flatten({ background: '#000' }).jpeg({ quality: 90 }).toBuffer();
+}
+
+// --- pieces for the other graphics ---------------------------------------------
+
+const INK = '#07090C';
+export const cut = (x, y, w, h, q) => `M${x + q} ${y}H${x + w - q}L${x + w} ${y + q}V${y + h - q}L${x + w - q} ${y + h}H${x + q}L${x} ${y + h - q}V${y + q}Z`;
+
+/** The cut-corner frame, 1500 wide, its line running from one team's colour into the other's. */
+export const page = (H, a, b, inner, width = 1500) => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${H}" viewBox="0 0 ${width} ${H}">
+  <defs><linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="${width}" y2="0"><stop offset=".47" stop-color="${a.trim}"/><stop offset=".53" stop-color="${b.trim}"/></linearGradient>
+  <clipPath id="page"><path d="${cut(20, 20, width - 40, H - 40, 30)}"/></clipPath></defs><rect width="${width}" height="${H}"/>
+  <g clip-path="url(#page)"><rect width="${width}" height="${H}" fill="${INK}"/>${inner}</g><path d="${cut(12, 12, width - 24, H - 24, 34)}" fill="none" stroke="url(#rim)" stroke-width="5"/></svg>`;
+
+/** facts() for a team on its own. */
+export function teamFacts(name) {
+  const c = facts({}, { team_name: name });
+  return c.abbr ? c : { ...c, teamName: name, badge: String(name).split(' ').pop() };
+}
+
+/** A cut-corner line of a list: a name, a quieter line under it, a short value at the right. */
+export function ticket(x, y, w, h, color, main, { under = '', right = '' } = {}) {
+  const side = right ? widthOf(text(right, 2000, 300, 30, small(700, WHITE))) + 14 : 0, size = Math.min(36, h * 0.6);
+  return `<path d="M${x + 14} ${y}H${x + w}V${y + h - 14}L${x + w - 14} ${y + h}H${x}V${y + 14}Z" fill="#000" fill-opacity=".62" stroke="${color}" stroke-width="3"/>
+    ${fitted(main, x + 18, y + (under ? h * 0.46 : h / 2 + size * 0.34), under ? 31 : size, w - 36 - side, small(800, WHITE, 'start'))}
+    ${under ? fitted(under, x + 18, y + h * 0.83, 25, w - 36 - side, small(600, '#DDE2EA', 'start')) : ''}${right ? text(right, x + w - 16, y + h / 2 + 10, 30, small(700, WHITE, 'end')) : ''}`;
+}
+
+function miniFrame(c, x, y, w, key, figure, top) {
+  const shape = 'M60 850L112 798H230L266 762H484L520 798H638L690 850V984H60Z';
+  return `<g transform="translate(${x} ${y}) scale(${w / W})">${scoped(`${defs(c)}<path d="M52 13H699L737 51V999L699 1037H51L13 999V51Z"/>
+    <g clip-path="url(#card)">${figure}<rect width="${W}" height="${H}" fill="url(#sky)"/><rect width="${W}" height="${H}" fill="url(#floor)"/>${wedge(c, 1.05)}${top}
+    <path d="${shape}" fill="${c.dark}"/><path d="${shape}" fill="${c.team}" opacity=".22"/>${hatch(70, 980, 1)}${hatch(680, 980, -1)}${foilLine(shape, 6)}
+    ${c.first ? label(c.first, 378, 808, 38, c.soft, 5, 236) : ''}${slab(c.last, 375, 942, 132, 560)}
+    <path d="M196 1026L226 984H524L554 1026Z" fill="url(#foil)"/>${label(c.badge, 377, 1018, 34, '#0B0D10', 4, 270)}</g>${foilLine('M52 16H698L734 52V998L698 1034H52L16 998V52Z', 7)}`, key)}</g>`;
+}
+
+/**
+ * A player as a small card, `w` wide with its top left at (x, y): overall, position, name, dev trait.
+ * It shows the same recap art as /player, unless `art` is false. `key` keeps its ids apart from the other cards'.
+ */
+export async function miniCard(p, x, y, w, key, { team = null, art = true } = {}) {
+  const c = facts(p, team), bytes = art ? await getRecapArt(p) : null;
+  const scene = bytes ? await cropArt(bytes).catch(() => null) : null, photo = scene ? null : await portrait(c);
+  // Shrunk to the size it is drawn at, which looks cleaner and draws much faster.
+  const at = async (src, units) => uri(await sharp(Buffer.from(src.slice(src.indexOf(',') + 1), 'base64')).resize(Math.round((units / W) * w)).png({ compressionLevel: 2 }).toBuffer(), 'png');
+  const figure = scene ? `<rect width="${W}" height="${H}" fill="#04080a"/><image href="${await at(scene, 698)}" x="26" y="26" width="698" height="850"/>`
+    : stadium(c) + (photo ? `<ellipse cx="375" cy="560" rx="400" ry="430" fill="url(#shade)"/><image href="${await at(photo, 740)}" x="5" y="66" width="740" height="740"/>` : badgeLogo(c, 175, 270, 400, 380));
+  return miniFrame(c, x, y, w, key, figure, `${text(p.player_ovr ?? '—', 696, 160, 150, { anchor: 'end', extra: 'transform="skewX(-8) translate(20 0)"' })}
+    ${text(c.pos || '—', 694, 226, 64, { anchor: 'end', fill: c.soft, extra: 'transform="skewX(-8) translate(28 0)"' })}`);
+}
+
+/** The same card for a draft pick: its round, where the player would stand. */
+export function pickCard({ round, first, last, badge }, team, x, y, w, key) {
+  const c = { ...teamFacts(team), first, last, badge };
+  return miniFrame(c, x, y, w, key, stadium(c) + (round ? slab(round, 375, 640, 330, 560) : badgeLogo(c, 175, 270, 400, 380)), '');
 }

@@ -18,10 +18,8 @@ export const WIDE = 800;
 export const PAD = 24;
 export const INNER = WIDE - PAD * 2;
 export const BG = '#111113';
-export const PANEL = '#1B1B1E';
 export const INK = '#F3F2EC';
 export const QUIET = '#A6A29B';
-export const DIM = '#77746F';
 export const LINE = '1px solid #2F2E33';
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
@@ -52,10 +50,6 @@ export function fitWide(text, width, max) {
 }
 
 export const quiet = (text, style = {}) => div({ fontSize: 15, color: QUIET, ...style }, String(text));
-
-/** One line of text that ends in an ellipsis instead of wrapping. */
-export const oneLine = (text, width, style = {}) =>
-  ({ type: 'div', props: { style: { display: 'block', width, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', ...style }, children: String(text) } });
 
 /** Section title. */
 export const heading = (text, style = {}) => wide(String(text).toUpperCase(), 15, { marginBottom: 12, letterSpacing: -0.2, ...style });
@@ -148,20 +142,12 @@ export async function loadPortrait(portraitId) {
   return null;
 }
 
-/** Portraits for several players, in order. A missing one is null (drawn as initials). */
-export const loadFaces = (players) => Promise.all(players.map((p) => loadPortrait(p?.portraitId)));
-
 const DEV = { 3: ['X-Factor', '#FF7A70'], 2: ['Superstar', '#F2C94C'], 1: ['Star', '#C9D1DC'] };
 /** { label, color } for a dev trait given as a number or a word; null for a normal player. */
 export function devTrait(raw) {
   const t = String(raw ?? '').toLowerCase().trim();
   const level = t === '3' || /x-?factor/.test(t) ? 3 : t === '2' || t.includes('superstar') ? 2 : t === '1' || t === 'star' ? 1 : 0;
   return level ? { label: DEV[level][0], color: DEV[level][1] } : null;
-}
-
-export function devText(raw, size = 14, style = {}) {
-  const d = devTrait(raw);
-  return d ? div({ fontSize: size, color: d.color, ...style }, d.label) : null;
 }
 
 const TAG = { 'X-Factor': ['#F0564A', '#8E1510', '#FFFFFF'], Superstar: ['#FFDF7E', '#D0921A', BG], Star: ['#F4F7FA', '#98A3B2', BG] };
@@ -191,12 +177,12 @@ export const bar = (pct, height, color, style = {}) => div({ flex: 1, height, ba
   div({ width: `${pct}%`, height: height - 1, background: `linear-gradient(180deg,rgba(255,255,255,0.4),rgba(255,255,255,0) 55%),linear-gradient(90deg,${color}99,${color})`, boxShadow: `0 0 9px ${color}88` }, []),
 ]);
 
-/** Rating with its bar. For a range, `at` places the bar's end. */
-export function meter(title, value, width, color, at = value) {
-  const pct = Math.max(3, Math.min(100, ((Number(at) - 30) / 69) * 100));
+/** Rating with its bar. */
+export function meter(title, value, width, color) {
+  const pct = Math.max(3, Math.min(100, ((Number(value) - 30) / 69) * 100));
   return div({ width, alignItems: 'center', height: 31 }, [
-    div({ width: at === value ? 108 : 126, fontSize: 15, color: QUIET }, title),
+    div({ width: 108, fontSize: 15, color: QUIET }, title),
     bar(pct, 9, color),
-    div({ width: at === value ? 38 : 64, justifyContent: 'flex-end', fontSize: 18, color: INK }, String(value)),
+    div({ width: 38, justifyContent: 'flex-end', fontSize: 18, color: INK }, String(value)),
   ]);
 }

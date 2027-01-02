@@ -666,7 +666,7 @@ export async function getTradeBlock(team) {
     filtered = filtered.map((e) => {
       if (e.entry_type === "pick") return e;
       const p = byId.get(e.player_id) || lookupPlayerForTrade(byName, e.player_fullName, e.team_name);
-      return p ? { ...e, player_age: p.player_age ?? null, player_devTrait: p.player_devTrait ?? null, portraitId: p.portraitId ?? null } : e;
+      return p ? { ...e, player_age: p.player_age ?? null, player_devTrait: p.player_devTrait ?? null, portraitId: p.portraitId ?? null, ea_draft_class: p.ea_draft_class ?? null, madden_roster_id: p.madden_roster_id ?? null } : e;
     });
   } catch (err) {
     console.error("[TRADEBLOCK] player lookup failed:", err.message);

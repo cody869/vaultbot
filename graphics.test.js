@@ -8,7 +8,8 @@ const { renderBracketCard } = await import("./bracketCard.js");
 const { renderTradeBlockPoster, blockPlayers, posterButtons } = await import("./tradeBlockCard.js");
 const { dueListings, blockMessage } = await import("./tradeBlockWatcher.js");
 const { withoutRatings, gateOf } = await import("./draftProspects.js");
-const { renderProspectCard, prospectTree, photoUrl } = await import("./prospectCard.js");
+const { renderProspectCard, prospectSvg, prospectSides, photoUrl } = await import("./prospectCard.js");
+const { prospectFlipRows } = await import("./embeds.js");
 const { attrDisplay } = await import("./prospectGateDisplay.js");
 const { TEAMS } = await import("./teamLogos.js");
 const { colorLook } = await import("./wideCard.js");
@@ -141,12 +142,10 @@ test("without the Vault's masking no rating leaves the loader, and each gate ope
   assert.equal(gateOf({ scouting_gate: 9 }), 0);
 });
 
-// Every piece of text on the card.
+// Every piece of text on the card, all its sides together.
 async function printed(p, gate) {
-  const words = [];
-  const keep = (n) => { if (Array.isArray(n)) n.forEach(keep); else if (typeof n === "string") words.push(n); else if (n?.props) keep(n.props.children); };
-  keep(await prospectTree(p, gate));
-  return words;
+  const sides = await Promise.all(prospectSides(p, gate).map((side) => prospectSvg(p, gate, side)));
+  return sides.flatMap((svg) => [...svg.matchAll(/<text[^>]*>([^<]*)</g)].map((m) => m[1]));
 }
 
 test("the prospect card prints only what each gate allows, even if the row holds more", async () => {
@@ -159,9 +158,20 @@ test("the prospect card prints only what each gate allows, even if the row holds
     for (const t of ["Deep Threat", "70 rec"]) assert.equal(w(t), gate >= 2, `${t} at ${gate}`);
     for (const t of ["A", "#4", "Round 1", "Low", "Fast", "Drops"]) assert.equal(w(t), gate >= 3, `${t} at ${gate}`);
     for (const t of ["91", "82", "X-Factor"]) assert.equal(w(t), false, `${t} at ${gate}`);
-    assert.ok(isImage(await renderProspectCard(p, gate)));
+    for (const side of prospectSides(p, gate)) assert.ok(isImage(await renderProspectCard(p, gate, side)));
   }
   assert.ok((await printed({ ...p, ratings_unavailable: true }, 2)).includes("Rating ranges are on the Vault."));
+});
+
+test("a prospect card only turns to sides its gate has opened", async () => {
+  const p = { ...raw("a", 89), weaknesses: ["Drops"] };
+  assert.deepEqual([0, 1, 2, 3].map((gate) => prospectSides(p, gate)), [["front"], ["front", "back"], ["front", "back"], ["front", "back", "report"]]);
+  // An old button can't open a side early.
+  assert.equal(await prospectSvg(p, 0, "back"), await prospectSvg(p, 0, "front"));
+  assert.ok(!(await prospectSvg(p, 2, "report")).includes("Drops"));
+  const ids = prospectFlipRows("p1", prospectSides(p, 3), "back").flatMap((r) => r.toJSON().components.map((c) => [c.custom_id, c.label]));
+  assert.deepEqual(ids, [["prospect_flip:p1:front", "Flip to front"], ["prospect_flip:p1:report", "Scouting report"]]);
+  assert.deepEqual(prospectFlipRows("p1", ["front"], "front"), []);
 });
 
 test("prospect photos saved on the Vault resolve to its address", () => {

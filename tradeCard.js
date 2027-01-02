@@ -1,16 +1,11 @@
 // tradeCard.js — the "Trade Approved" graphic: what each team receives.
 //
-// Each team's half is its colour under foil, tinted by the dev trait of the
-// best player it gets, who stands up front; everything else it gets is listed underneath.
+// The best player a team gets is its card; with no player coming, its best pick
+// is. Everything else it gets is listed beside that.
 
-import { splitName } from './playerCard.js';
-import {
-  div, WIDE, PAD, INNER, QUIET, teamLook, loadFaces, tile, devText, oneLine, wide, fitWide, quiet,
-} from './wideCard.js';
-import { renderStage, wallScene, wallFront, standIn, playerFoil, teamFoil, RAISED, SHADED, GLASS } from './stage.js';
+import { text, label, small, slab, fitted, arena, edgedLogo, page, ticket, miniCard, pickCard, facts, teamFacts, toJpeg } from './collectorCard.js';
 
-const COL = (INNER - 20) / 2, HERO = 440, PHOTO = 330, ROW = 74;
-const LEAN = 46; // how far the line between the teams leans each way
+const CARD = 360, TOP = 292, STEP = 88;
 
 /** "Current R1 (via Indianapolis Colts)" -> { main: "Current R1", via: "via Indianapolis Colts" } */
 export function splitPick(raw) {
@@ -18,46 +13,21 @@ export function splitPick(raw) {
   return m ? { main: m[1], via: m[2] } : { main: String(raw), via: null };
 }
 
-const facts = (p) => [p?.player_position, p?.player_age != null ? `age ${p.player_age}` : null].filter(Boolean).join(', ');
-
-function playerRow({ name, player }, photo, look) {
-  return div({ ...GLASS, borderLeft: `4px solid ${playerFoil(player?.player_devTrait).bar}`, alignItems: 'center', height: ROW, width: COL, marginBottom: 10 }, [
-    tile(photo, name, ROW - 1, look),
-    div({ flexDirection: 'column', flex: 1, marginLeft: 13 }, [
-      oneLine(name, COL - ROW - 13 - 66, { fontSize: 18 }),
-      div({ marginTop: 4 }, [quiet(facts(player) || 'Player', { fontSize: 14 }), devText(player?.player_devTrait, 14, { marginLeft: 10 })].filter(Boolean)),
-    ]),
-    player?.player_ovr != null ? wide(player.player_ovr, 26, { marginRight: 14 }) : null,
-  ].filter(Boolean));
+/** What a pick's card says. "Future R2.25" is round 2, pick 25. */
+export function pickFacts(raw) {
+  const { main, via } = splitPick(raw), m = /^(\w+)\s+R(\d+)(?:\.(\d+))?$/.exec(main);
+  const badge = via ? `Via ${via.split(' ').pop()}` : m?.[3] ? `Pick ${Number(m[3])}` : 'Draft pick';
+  return m ? { round: `R${m[2]}`, first: m[1], last: `Round ${m[2]}`, badge } : { round: null, first: '', last: main, badge };
 }
 
-function pickRow(raw) {
-  const { main, via } = splitPick(raw), width = COL - 32 - 62;
-  return div({ ...GLASS, alignItems: 'center', height: via ? 60 : 52, width: COL, padding: '0 16px', marginBottom: 10 }, [
-    div({ width: 62, flexShrink: 0, color: QUIET, fontSize: 15 }, 'Pick'),
-    div({ flexDirection: 'column' }, [
-      oneLine(main, width, { fontSize: 18 }),
-      via ? oneLine(via, width, { fontSize: 14, color: QUIET, marginTop: 2 }) : null,
-    ].filter(Boolean)),
-  ]);
-}
-
-/** Who stands up front for a side, and the rows left for the list. */
-function arrange({ players, picks }) {
-  const ranked = players.map((p, i) => ({ ...p, i })).sort((a, b) => (Number(b.player?.player_ovr) || 0) - (Number(a.player?.player_ovr) || 0));
-  const [lead = null, ...rest] = ranked;
-  return { lead, rest, picks };
-}
-
-function nameplate(look, { lead, picks }, right) {
-  const title = (lead ? splitName(lead.name)[1] : picks.length ? `${picks.length} pick${picks.length === 1 ? '' : 's'}` : 'Nothing').toUpperCase();
-  const p = lead?.player;
-  const detail = lead ? [p?.player_ovr != null ? `${p.player_ovr} overall` : null, facts(p)].filter(Boolean).join(', ') : '';
-  return div({ width: 330, height: 124, flexDirection: 'column', alignItems: right ? 'flex-end' : 'flex-start', color: '#FFFFFF' }, [
-    div({ fontSize: 17, marginBottom: 6, ...SHADED }, `${look.nick} receive`),
-    wide(title, fitWide(title, 326, 44), RAISED),
-    detail ? div({ marginTop: 10, fontSize: 16, ...SHADED }, detail) : null,
-  ].filter(Boolean));
+/** The player or pick on the card, and the rest for the list. */
+export function arrange({ players, picks }) {
+  const ranked = [...players].sort((a, b) => (Number(b.player?.player_ovr) || 0) - (Number(a.player?.player_ovr) || 0));
+  if (ranked.length) return { lead: ranked[0], rest: ranked.slice(1), picks };
+  // Lowest round first, and this season's before a future one.
+  const worth = (raw) => Number(pickFacts(raw).round?.slice(1) ?? 99) * 2 + /^future/i.test(raw);
+  const best = picks.reduce((b, raw, i) => (b < 0 || worth(raw) < worth(picks[b]) ? i : b), -1);
+  return { pick: picks[best], rest: [], picks: picks.filter((_, i) => i !== best) };
 }
 
 /**
@@ -67,46 +37,27 @@ function nameplate(look, { lead, picks }, right) {
  * @returns {Promise<Buffer>} JPEG
  */
 export async function renderTradeCard(trade, sides) {
-  const [looks, photos] = await Promise.all([
-    Promise.all(sides.map((s) => teamLook(s.team))),
-    Promise.all(sides.map((s) => loadFaces(s.players.map((p) => p.player)))),
-  ]);
-  const got = sides.map(arrange);
+  const teams = sides.map((s) => teamFacts(s.team)), got = sides.map(arrange);
   const votes = Array.isArray(trade.votes) ? trade.votes : [];
   const count = (v) => votes.filter((x) => x.vote === v).length;
-  const note = [
-    trade.season_number != null ? `Season ${trade.season_number}` : null,
-    votes.length ? `Committee vote ${count('approve')}–${count('reject')}` : null,
-  ].filter(Boolean).join('  ·  ');
-  const lists = got.map((g, s) => [
-    ...g.rest.map((p) => playerRow(p, photos[s][p.i], looks[s])),
-    ...g.picks.map(pickRow),
-  ]);
+  const note = [trade.season_number != null ? `Season ${trade.season_number}` : null, votes.length ? `Vote ${count('approve')}–${count('reject')}` : null].filter(Boolean).join('  ·  ');
+  const most = Math.max(...got.map((g) => g.rest.length + g.picks.length));
+  const H = Math.max(TOP + CARD * 1.4 + 46, TOP + most * STEP + 36);
 
-  // One side empty: say so, or the gap reads as something missing.
-  if (lists.some((l) => l.length)) lists.forEach((l, i) => { if (!l.length && got[i].lead) l.push(quiet('Nothing else', { padding: '4px 0' })); });
-
-  const foils = got.map((g, i) => (g.lead?.player ? playerFoil(g.lead.player.player_devTrait) : teamFoil(looks[i])));
-  const H = HERO, mid = WIDE / 2, leanAt = (y) => mid + LEAN - (2 * LEAN * y) / H;
-  return renderStage([
-    div({ height: H, padding: `20px ${PAD}px 0`, flexDirection: 'column', justifyContent: 'space-between', color: '#FFFFFF' }, [
-      div({ flexDirection: 'column', alignItems: 'center' }, [
-        wide('TRADE APPROVED', 54, RAISED),
-        note ? div({ fontSize: 17, marginTop: 11, ...SHADED }, note) : null,
-      ].filter(Boolean)),
-      div({ justifyContent: 'space-between' }, got.map((g, i) => nameplate(looks[i], g, i === 1))),
-    ]),
-    lists.some((l) => l.length)
-      ? div({ justifyContent: 'space-between', padding: `24px ${PAD}px 14px` }, lists.map((l) => div({ width: COL, flexDirection: 'column' }, l)))
-      : div({ height: 0 }, []),
-  ], {
-    floor: H - 3,
-    scene: wallScene({
-      height: H,
-      areas: [{ look: looks[0], foil: foils[0], from: 0, to: mid, light: 190, slant: LEAN }, { look: looks[1], foil: foils[1], from: mid, to: WIDE, light: 610, slant: LEAN }],
-    }),
-    front: wallFront({ height: H, foils, top: 0.6, foot: 0.86, seam: `M${leanAt(112)} 112L${leanAt(H + 10)} ${H + 10}` }),
-    behind: looks.map((l, i) => (l.logo ? { type: 'img', props: { src: l.logo, width: 300, height: 300, style: { position: 'absolute', left: i ? 560 : -60, top: 80, opacity: got[i].lead && photos[i][got[i].lead.i] ? 0.2 : 0, objectFit: 'contain' } } } : null)).filter(Boolean),
-    figures: got.map((g, i) => standIn(g.lead ? photos[i][g.lead.i] : null, looks[i], foils[i], { x: i ? 452 : 18, y: 108, size: PHOTO, side: i ? -1 : 1, fade: 0.3 })),
-  });
+  const halves = await Promise.all(got.map(async (g, s) => {
+    const c = teams[s], x = s ? 796 : 50, listed = g.rest.length + g.picks.length;
+    // With nothing to list, the card takes the middle of its half.
+    const at = listed ? x : x + 150, size = [at, TOP, CARD, `c${s}`];
+    // No recap art here: it would show him in the uniform he is leaving.
+    const card = g.lead ? await miniCard({ player_fullName: g.lead.name, ...g.lead.player }, ...size, { team: { team_name: sides[s].team }, art: false })
+      : g.pick ? pickCard(pickFacts(g.pick), sides[s].team, ...size) : text('Nothing', x + 4, TOP + 40, 40, small(600, '#DDE2EA', 'start'));
+    const line = (i) => [x + CARD + 16, TOP + 4 + i * STEP, s ? 282 : 272, 76];
+    return `${edgedLogo(c, x, 176, 104, 92, `h${s}`)}${slab(c.badge, x + 122, 232, 56, 430, { anchor: 'start' })}${label('receive', x + 124, 266, 26, c.soft, 6, 260, 'start')}${card}
+      ${g.rest.map(({ name, player: p }, i) => ticket(...line(i), facts(p ?? {}).trim, name, { under: [p?.player_position, p?.player_age != null ? `age ${p.player_age}` : null].filter(Boolean).join(', ') || 'Player', right: p?.player_ovr ?? '' })).join('')}
+      ${g.picks.map((raw, i) => { const { main, via } = splitPick(raw); return ticket(...line(g.rest.length + i), c.trim, main, { under: via ?? '' }); }).join('')}`;
+  }));
+  const [a, b] = teams;
+  return toJpeg(page(H, a, b, `${arena(a, `M20 20H786L726 ${H - 20}H20Z`, 20, 20, 766, 420, 0.5, 'l')}${arena(b, `M786 20H1480V${H - 20}H726Z`, 720, 20, 760, 420, 0.5, 'r')}<path d="M786 20L726 ${H - 20}" stroke="#fff" stroke-width="5"/>
+    <path d="M340 20H1160L1112 124H388Z" fill="#07090C" stroke="#fff" stroke-width="4"/>${slab('Trade approved', 750, 99, 74, 640)}
+    ${note ? `<path d="M570 124H930L908 162H592Z" fill="#fff"/>${fitted(note, 750, 153, 30, 300, small(700, '#07090C'))}` : ''}${halves.join('')}`), 1500);
 }

@@ -16,17 +16,10 @@
 // Anything missing is left out: with no photo of the star, the team's logo takes that place.
 
 import { mix, draw } from './svgKit.js';
-import { facts, text, fitted, label, small, slab, arena, edgedLogo, portrait, cropArt } from './collectorCard.js';
+import { facts, text, fitted, label, small, slab, arena, edgedLogo, portrait, cropArt, page } from './collectorCard.js';
 
 const W = 1500, WHITE = '#FFFFFF', INK = '#07090C';
-const cut = (x, y, w, h, q) => `M${x + q} ${y}H${x + w - q}L${x + w} ${y + q}V${y + h - q}L${x + w - q} ${y + h}H${x + q}L${x} ${y + h - q}V${y + q}Z`;
-const look = ({ abbr }) => facts({ player_devTrait: 'Normal' }, { team_abbrName: abbr });
-
-/** The cut-corner frame, its line running from the winner's colour into the loser's. */
-const page = (H, a, b, inner) => `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-  <defs><linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="${W}" y2="0"><stop offset=".47" stop-color="${a.trim}"/><stop offset=".53" stop-color="${b.trim}"/></linearGradient>
-  <clipPath id="page"><path d="${cut(20, 20, W - 40, H - 40, 30)}"/></clipPath></defs><rect width="${W}" height="${H}"/>
-  <g clip-path="url(#page)"><rect width="${W}" height="${H}" fill="${INK}"/>${inner}</g><path d="${cut(12, 12, W - 24, H - 24, 34)}" fill="none" stroke="url(#rim)" stroke-width="5"/></svg>`;
+const look = ({ abbr }) => facts({}, { team_abbrName: abbr });
 
 function scoreboard({ week, teamA, teamB, contributors }) {
   const a = look(teamA), b = look(teamB), people = (contributors ?? []).slice(0, 3);

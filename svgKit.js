@@ -44,5 +44,9 @@ export const dataUri = (path, type) => {
   return files.get(path);
 };
 
-/** Draws an SVG `width` pixels wide. The result has .asPng(), .pixels (RGBA), .width and .height. */
+/**
+ * Draws an SVG `width` pixels wide. Keep everything within two canvas heights of the edges:
+ * resvg aborts the whole process, past any try/catch, when a see-through shape lies further out.
+ * The result has .asPng(), .pixels (RGBA), .width and .height.
+ */
 export const draw = (svg, width) => new Resvg(svg, { fitTo: { mode: 'width', value: width }, font: { ...font, defaultFontFamily: 'Saira' } }).render();

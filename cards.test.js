@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 process.env.BASE44_APP_ID = "app";
 globalThis.fetch = async () => { throw new Error("offline"); };
 
-const { renderTradeCard, splitPick } = await import("./tradeCard.js");
+const { renderTradeCard, splitPick, pickFacts, arrange } = await import("./tradeCard.js");
+const { facts, miniCard } = await import("./collectorCard.js");
 const { renderCompareCard } = await import("./compareCard.js");
 const { renderTeamCard } = await import("./teamCard.js");
 const { tradeSides, approvalPost } = await import("./tradeVoting.js");
@@ -95,6 +96,30 @@ test("recent results read from the team's own side, this season only", () => {
   assert.deepEqual(recentResults(games, "Denver Broncos").map((r) => [r.week, r.result, r.home, r.opponent, r.us, r.them]),
     [[3, "T", true, "Dolphins", 7, 7], [2, "L", false, "Jets", 7, 30], [1, "W", true, "Cowboys", 20, 10]]);
   assert.deepEqual(recentResults([], "Denver Broncos"), []);
+});
+
+test("with no player coming, the best pick is the card and the rest are listed", () => {
+  const picks = ["Current R4", "Future R1 (via Denver Broncos)", "Current R1.09", "Future R2"];
+  const got = arrange({ players: [], picks });
+  assert.deepEqual([got.pick, got.picks], ["Current R1.09", ["Current R4", "Future R1 (via Denver Broncos)", "Future R2"]]);
+  const two = arrange({ players: [{ name: "B", player: { player_ovr: 70 } }, { name: "A", player: { player_ovr: 90 } }], picks });
+  assert.deepEqual([two.lead.name, two.rest.length, two.picks.length], ["A", 1, 4]);
+  assert.deepEqual(pickFacts("Current R1.09"), { round: "R1", first: "Current", last: "Round 1", badge: "Pick 9" });
+  assert.equal(pickFacts("Future R1 (via Denver Broncos)").badge, "Via Broncos");
+  assert.equal(pickFacts("Cash").last, "Cash");
+});
+
+test("a traded player's card is in his new team's colours", async () => {
+  const p = { player_fullName: "Sam Test", team_abbrName: "KC", team_name: "Kansas City Chiefs", madden_roster_id: 1 };
+  assert.equal(facts(p, { team_name: "Denver Broncos" }).abbr, "DEN");
+  assert.equal(facts(p, null).abbr, "KC");
+  const offline = globalThis.fetch, asked = [];
+  globalThis.fetch = async (u) => { asked.push(String(u)); throw new Error("offline"); };
+  await miniCard(p, 0, 0, 100, "a", { art: false });
+  assert.ok(!asked.some((u) => u.includes("recap-art")));
+  await miniCard(p, 0, 0, 100, "b");
+  assert.ok(asked.some((u) => u.includes("recap-art/1")));
+  globalThis.fetch = offline;
 });
 
 test("pick labels and initials", () => {
