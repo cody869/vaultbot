@@ -14,7 +14,7 @@ import { normalizeAbbr, abbrFromName } from './emoji.js';
 import { TEAMS } from './teamLogos.js';
 import { fmtMoney, positionGroup } from './embeds.js';
 import { SECOND, devTrait, loadPortrait, splitName, heightText, numberOf } from './wideCard.js';
-import { PANEL_COLORS, CONDENSED, mix, esc, widthOf, dataUri, draw } from './svgKit.js';
+import { PANEL_COLORS, CONDENSED, mix, esc, widthOf, dataUri, draw, scoped } from './svgKit.js';
 
 const W = 750, H = 1050;
 const LABEL = 'Chakra Petch', SLAB = 'Graduate', WHITE = '#FFFFFF';
@@ -64,7 +64,7 @@ const light = (hex) => [0.299, 0.587, 0.114].reduce((n, k, i) => n + k * parseIn
 const apart = (a, b) => [1, 3, 5].reduce((n, i) => n + Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)), 0);
 
 /** Everything the drawing needs to know about one player. */
-function facts(p, team) {
+export function facts(p, team) {
   const abbr = [normalizeAbbr(team?.team_abbrName ?? p.team_abbrName), abbrFromName(team?.team_name || p.team_name || '')].find((a) => TEAMS[a]) ?? null;
   const teamName = abbr ? TEAMS[abbr].fullName ?? (team?.team_name || p.team_name || TEAMS[abbr].name) : 'Free Agent';
   const color = PANEL_COLORS[abbr] ?? '#565B66', second = SECOND[abbr];
@@ -83,17 +83,17 @@ function facts(p, team) {
 
 // --- pieces ------------------------------------------------------------------
 
-const text = (s, x, y, size, { font = CONDENSED[800], weight = 800, fill = WHITE, anchor = 'middle', spacing = 0, extra = '' } = {}) =>
+export const text = (s, x, y, size, { font = CONDENSED[800], weight = 800, fill = WHITE, anchor = 'middle', spacing = 0, extra = '' } = {}) =>
   `<text x="${x}" y="${y}" font-family="${font}" font-size="${size}" font-weight="${weight}" font-stretch="${font.includes('Condensed') ? 'condensed' : 'normal'}" fill="${fill}" text-anchor="${anchor}" letter-spacing="${spacing}" ${extra}>${esc(s)}</text>`;
 /** text() that is squeezed, then made smaller, when it would pass `room`. */
-function fitted(s, x, y, size, room, options = {}) {
+export function fitted(s, x, y, size, room, options = {}) {
   const k = Math.min(1, room / Math.max(1, widthOf(text(s, 2000, 300, size, options))));
   if (k === 1) return text(s, x, y, size, options);
   const squeeze = Math.max(0.74, k), scale = k / squeeze;
   return `<g transform="translate(${x} ${y - (size - size * scale) * 0.34}) scale(${k} ${scale})">${text(s, 0, 0, size, options)}</g>`;
 }
-const label = (s, x, y, size, fill, spacing, room, anchor = 'middle') => fitted(String(s).toUpperCase(), x, y, size, room, { font: LABEL, weight: 700, fill, spacing, anchor });
-const small = (weight, fill, anchor = 'middle') => ({ font: CONDENSED[weight], weight, fill, anchor });
+export const label = (s, x, y, size, fill, spacing, room, anchor = 'middle') => fitted(String(s).toUpperCase(), x, y, size, room, { font: LABEL, weight: 700, fill, spacing, anchor });
+export const small = (weight, fill, anchor = 'middle') => ({ font: CONDENSED[weight], weight, fill, anchor });
 
 const stops = (colors) => colors.map((c, i) => `<stop offset="${i / (colors.length - 1)}" stop-color="${c}"/>`).join('');
 const defs = (c) => {
@@ -126,6 +126,13 @@ function stadium(c) {
 const badgeLogo = (c, x, y, w, h) => `<image href="${c.abbr ? dataUri(`./logos/svg/${c.abbr}.svg`, 'svg+xml') : dataUri('./logos/XCFL.png', 'png')}" x="${x}" y="${y}" width="${w}" height="${h}"/>`;
 const wedge = (c, k) => `<g transform="translate(26 26) scale(${k})"><path d="M0 0H282L240 42V60L60 240H42L0 282Z" fill="${c.team}"/><path d="M0 0H252L216 36V50L50 216H36L0 252Z" fill="${c.dark}"/>
   <path d="M262 0L224 38V54L54 224H38L0 262" fill="none" stroke="url(#foil)" stroke-width="5"/><g filter="url(#edge)">${badgeLogo(c, 20, 18, 128, 112)}</g></g>`;
+/** The stadium filling a wider shape on another graphic: `width` from (x, y), starting `from` units down the scene. */
+export const arena = (c, shape, x, y, width, from, dim, key) => scoped(`${defs(c)}<clipPath id="box"><path d="${shape}"/></clipPath><g clip-path="url(#box)">
+  <g transform="translate(${x} ${y}) scale(${width / W}) translate(0 ${-from})">${stadium(c)}</g><path d="${shape}" fill="${c.dark}" opacity="${dim}"/></g>`, key);
+/** A team's logo with the thin light edge that keeps dark ones visible. */
+export const edgedLogo = (c, x, y, w, h, key) => scoped(`${defs(c)}<g filter="url(#edge)">${badgeLogo(c, x, y, w, h)}</g>`, key);
+/** Big slab lettering, as on the name plate. */
+export const slab = (s, x, y, size, room, options = {}) => fitted(String(s).toUpperCase(), x, y, size, room, { font: SLAB, weight: 400, extra: `stroke="${options.fill ?? WHITE}" stroke-width="${size * 0.05}"`, ...options });
 /** Overall, position and number, top right. */
 const corner = (c, size = 42) => `${text(c.p.player_ovr ?? '—', 696, 128, 112, { anchor: 'end', extra: 'transform="skewX(-8) translate(16 0)"' })}
   ${text([c.pos, c.number && `#${c.number}`].filter(Boolean).join(' ') || '—', 694, 172, size, { anchor: 'end', fill: c.soft, extra: 'transform="skewX(-8) translate(22 0)"' })}
@@ -219,7 +226,7 @@ function back(c) {
 const uri = (buf, type) => `data:image/${type};base64,${buf.toString('base64')}`;
 
 /** Recap art has the player on the right of a wide picture; the card keeps that part. */
-async function cropArt(bytes) {
+export async function cropArt(bytes) {
   const { width, height } = await sharp(bytes).metadata();
   const w = Math.min(width, Math.round(height * (698 / 850)));
   return uri(await sharp(bytes).extract({ left: width - w, top: 0, width: w, height }).resize(1396, 1700, { fit: 'cover' }).jpeg({ quality: 92 }).toBuffer(), 'jpeg');
@@ -254,7 +261,7 @@ async function wholePortrait(id) {
  * wear the same plain white jersey, so theirs takes the team colour. A real
  * player's photo is never recoloured.
  */
-async function portrait(c) {
+export async function portrait(c) {
   if (!isCreated(c.p)) {
     const whole = await wholePortrait(c.p.portraitId);
     if (whole) return whole;

@@ -24,6 +24,9 @@ export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '
 // Each condensed weight is a family of its own, by the name inside its font file.
 export const CONDENSED = { 600: 'Saira Condensed SemiBold', 700: 'Saira Condensed Condensed', 800: 'Saira Condensed ExtraBold' };
 
+/** Renames the ids inside a piece of SVG, so two teams' gradients can share one drawing. */
+export const scoped = (svg, key) => svg.replace(/(url\(#|\bid=")(\w+)/g, `$1${key}-$2`);
+
 const measured = new Map();
 /** Drawn width of a piece of SVG text. */
 export function widthOf(svg) {
