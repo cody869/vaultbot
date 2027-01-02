@@ -213,6 +213,11 @@ function gameFromTitle(abbrs, weekGames) {
   return hits.length === 1 ? hits[0] : null;
 }
 
+// One game's streams, always live: this decides whether a stream gets a new
+// row. Asking for just the game keeps every viewer-count edit from
+// downloading the whole GameStream table.
+const gameStreams = (gameId) => list("GameStream", { game_id: gameId }, { limit: 500 });
+
 // True if the OTHER team in this game already has its own confident
 // (non-title-only) GameStream row for it. Two different owners both going
 // live for the same real matchup is strong corroboration on its own -- used
@@ -223,7 +228,7 @@ async function opponentConfirmed(game, team) {
   if (!game || !team) return false;
   const opponent = [game.homeTeam, game.awayTeam].find((t) => nickOf(t) !== nickOf(team));
   if (!opponent) return false;
-  const rows = await list("GameStream", {}, { limit: 500 }).catch(() => []);
+  const rows = await gameStreams(game.id).catch(() => []);
   return rows.some((s) => s.game_id === game.id && s.matched_by !== "title" && nickOf(s.team_name) === nickOf(opponent));
 }
 
@@ -308,7 +313,7 @@ async function handleStreamMessage(message) {
     }
 
     const display = who ? memberDisplayName(who.member) : post.login || "Streamer";
-    const existing = (await list("GameStream", {}, { limit: 5000 }))
+    const existing = (await gameStreams(game.id))
       .filter((s) => s.game_id === game.id && (s.discord_message_id === message.id ||
         (s.twitch_login && s.twitch_login === post.login)));
     const sameMessage = existing.find((s) => s.discord_message_id === message.id);
