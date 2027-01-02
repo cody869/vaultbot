@@ -106,6 +106,21 @@ changes.setSource(async () => {
   return { status: res.status, body: await res.json().catch(() => null) };
 });
 
+/** The player's newest recap art as JPEG bytes, or null when there is none or the Vault can't say. */
+export async function getRecapArt(player) {
+  if (!player?.madden_roster_id) return null;
+  try {
+    const res = await fetch(
+      `${SERVER}/api/apps/${APP_ID}/recap-art/${player.madden_roster_id}?player=${encodeURIComponent(player.player_fullName ?? "")}`,
+      { headers: authHeaders(), signal: AbortSignal.timeout(6_000) }
+    );
+    if (!res.ok || !/^image\//.test(res.headers.get("content-type") ?? "")) return null;
+    return Buffer.from(await res.arrayBuffer());
+  } catch {
+    return null;
+  }
+}
+
 // --- helpers -------------------------------------------------------------
 
 // Generic short-TTL memoizer for a watcher's own periodic "scan the whole

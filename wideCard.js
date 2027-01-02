@@ -86,7 +86,7 @@ export function colorLook(hex) {
 }
 
 // Second team colours, for trim. The first ones are in teamLogos.js.
-const SECOND = {
+export const SECOND = {
   ARI: '#FFB612', ATL: '#A5ACAF', BAL: '#9E7C0C', BUF: '#C60C30', CAR: '#BFC0BF', CHI: '#DD4814', CIN: '#F4F3EE', CLE: '#FF3C00',
   DAL: '#869397', DEN: '#0A2343', DET: '#B0B7BC', GB: '#FFB612', HOU: '#A71930', IND: '#A2AAAD', JAX: '#D7A22A', KC: '#FFB81C',
   LAC: '#FFC20E', LAR: '#FFA300', LV: '#A5ACAF', MIA: '#FC4C02', MIN: '#FFC62F', NE: '#C60C30', NO: '#F4F3EE', NYG: '#A71930',
@@ -107,6 +107,26 @@ export async function teamLook(teamName) {
 }
 
 // --- players ---------------------------------------------------------------
+
+const SUFFIX = /^(jr|sr|ii|iii|iv|v|vi)\.?$/i;
+
+/** "Byron Murphy II" -> ["Byron", "Murphy II"]. A single name has no first part. */
+export function splitName(full) {
+  const parts = String(full || 'Unknown').trim().split(/\s+/);
+  const keep = parts.length > 2 && SUFFIX.test(parts[parts.length - 1]) ? 2 : 1;
+  return [parts.slice(0, -keep).join(' '), parts.slice(-keep).join(' ')];
+}
+
+/** Inches, or text, as 6'2". */
+export function heightText(h) {
+  if (h == null || h === '') return '—';
+  if (!/^\d+$/.test(String(h).trim())) return String(h);
+  const inches = parseInt(h, 10);
+  return `${Math.floor(inches / 12)}'${inches % 12}"`;
+}
+
+/** Jersey number as text, or null. */
+export const numberOf = (p) => (/^\d{1,2}$/.test(String(p.player_jerseyNum ?? '').trim()) ? String(p.player_jerseyNum).trim() : null);
 
 // Same portrait sources as the app's PlayerPortrait.jsx: M27 face-cropped
 // first, then the M26 image.

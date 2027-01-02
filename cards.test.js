@@ -14,6 +14,8 @@ const { tradeSides, approvalPost } = await import("./tradeVoting.js");
 const { renderPlayerCard, splitName } = await import("./playerCard.js");
 const { fitWide, devTrait } = await import("./wideCard.js");
 const { recentResults } = await import("./vault.js");
+const { playerFlipRow } = await import("./embeds.js");
+const sharp = (await import("sharp")).default;
 const { initialsOf } = await import("./heroCard.js");
 
 const isImage = (b) => b[0] === 0xff && b[1] === 0xd8;
@@ -52,10 +54,23 @@ test("cards draw with missing data", async () => {
 test("every player view draws, with and without data", async () => {
   const p = { player_fullName: "Sam Test Jr.", player_position: "TE", team_abbrName: "AZ", spd: 90, passBlock: 60, abilities: [{ title: "A", rank: "Gold" }] };
   const data = { weekly: { season: 88, weeks: [{ week_index: 1 }] }, season: [{ season: 88 }] };
-  for (const view of ["overview", "ratings", "weekly", "season"]) {
+  for (const view of ["overview", "back", "ratings", "weekly", "season"]) {
     assert.ok(isImage(await renderPlayerCard(p, null, view, data)), view);
     assert.ok(isImage(await renderPlayerCard({}, null, view)), `${view}, empty`);
   }
+});
+
+test("the front takes recap art, and ignores a file that isn't a picture", async () => {
+  const wide = await sharp({ create: { width: 1536, height: 1024, channels: 3, background: "#00ff00" } }).jpeg().toBuffer();
+  const pixel = async (art) => [...(await sharp(await renderPlayerCard({ player_fullName: "Sam Test" }, null, "overview", { art })).extract({ left: 750, top: 900, width: 1, height: 1 }).raw().toBuffer())];
+  assert.ok((await pixel(wide))[1] > 200);
+  assert.ok((await pixel(Buffer.from("no")))[1] < 200);
+});
+
+test("Flip turns the card over and only offers the other side", () => {
+  const button = (view) => playerFlipRow("p1", view).toJSON().components[0];
+  assert.deepEqual([button("overview").custom_id, button("overview").label], ["player_flip:p1:back", "Flip to ratings"]);
+  assert.deepEqual([button("back").custom_id, button("back").label], ["player_flip:p1:overview", "Flip to front"]);
 });
 
 test("names split and shrink to fit", () => {

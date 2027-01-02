@@ -1,11 +1,12 @@
 // playerCard.js — the /player card, one image per dropdown view:
 //
-//   overview  contract, key ratings for the position, abilities
+//   overview  the front of the collector card (collectorCard.js)
+//   back      its back: contract, ratings, abilities. The Flip button, not the dropdown
 //   ratings   every rating on file
 //   weekly    the latest season's game-by-game lines
 //   season    season-by-season totals
 //
-// Every view shares the same top: the player's cut-out photo on team colour
+// The other views share the same top: the player's cut-out photo on team colour
 // under foil tinted by their dev trait, with their jersey number behind, name, and overall. The rating picks,
 // money formatting and stat lines are the text card's (embeds.js playerEmbed).
 // A rostered player's ratings are public, so exact values show.
@@ -13,38 +14,21 @@
 import { normalizeAbbr } from './emoji.js';
 import { TEAMS } from './teamLogos.js';
 import {
-  fmtMoney, fullRatings, blockingRatings, relevantRatings, weeklyStatLine, seasonStatLines,
+  fullRatings, blockingRatings, weeklyStatLine, seasonStatLines,
 } from './embeds.js';
 import {
   div, WIDE, PAD, INNER, INK, QUIET, LINE, teamLook, loadPortrait, devTag, img, wide, fitWide,
-  quiet, heading, fact, meter,
+  quiet, heading, meter, splitName, heightText, numberOf,
 } from './wideCard.js';
-import { renderStage, wallScene, wallFront, standIn, playerFoil, statTiles, RAISED, SHADED, GLASS } from './stage.js';
+import { renderStage, wallScene, wallFront, standIn, playerFoil, statTiles, RAISED, SHADED } from './stage.js';
+import { renderCollectorCard } from './collectorCard.js';
 
-export { loadPortrait };
+export { loadPortrait, splitName };
 
 // Framing for EA portraits inside a round medallion (the weekly digest).
 export const PORTRAIT_FRAMING = { scale: 1.05, originY: 0.5, dy: 0.06 };
 
 const PHOTO = 330, HERO = 340;
-const ABILITY_COLORS = { Platinum: '#E5E7EB', Gold: '#F2C94C', Silver: '#B9BEC7', Bronze: '#D69E6B' };
-const SUFFIX = /^(jr|sr|ii|iii|iv|v|vi)\.?$/i;
-
-/** "Byron Murphy II" -> ["Byron", "Murphy II"]. A single name has no first part. */
-export function splitName(full) {
-  const parts = String(full || 'Unknown').trim().split(/\s+/);
-  const keep = parts.length > 2 && SUFFIX.test(parts[parts.length - 1]) ? 2 : 1;
-  return [parts.slice(0, -keep).join(' '), parts.slice(-keep).join(' ')];
-}
-
-function heightText(h) {
-  if (h == null || h === '') return '—';
-  if (!/^\d+$/.test(String(h).trim())) return String(h);
-  const inches = parseInt(h, 10);
-  return `${Math.floor(inches / 12)}'${inches % 12}"`;
-}
-
-const numberOf = (p) => (/^\d{1,2}$/.test(String(p.player_jerseyNum ?? '').trim()) ? String(p.player_jerseyNum).trim() : null);
 
 function hero(p, look) {
   const [first, last] = splitName(p.player_fullName);
@@ -77,26 +61,6 @@ function ratingColumns(p, pairs, color, cols) {
   const gap = 28, width = (INNER - gap * (cols - 1)) / cols, rows = Math.ceil(pairs.length / cols);
   return div({ justifyContent: 'space-between' }, Array.from({ length: cols }, (_, c) =>
     div({ flexDirection: 'column', width }, pairs.slice(c * rows, (c + 1) * rows).map(([label, k]) => meter(label, p[k], width, color)))));
-}
-
-function overviewBody(p, color) {
-  const length = p.player_contractLength, left = p.player_contractYrsLeft;
-  const out = [section('Contract', div({}, [
-    fact('Years left', left != null ? (length != null ? `${left} of ${length}` : left) : '—'),
-    fact('Cap hit', fmtMoney(p.player_capHit)),
-    fact('Salary', fmtMoney(p.player_contractSalary)),
-    fact('Bonus', fmtMoney(p.player_contractBonus)),
-    fact('Savings', fmtMoney(p.player_capSavings)),
-    fact('Penalty', fmtMoney(p.player_capPenalty)),
-  ]))];
-  const pairs = relevantRatings(p);
-  if (pairs.length) out.push(section('Key ratings', ratingColumns(p, pairs, color, 2)));
-  const abilities = Array.isArray(p.abilities) ? p.abilities.filter((a) => a?.title) : [];
-  if (abilities.length) {
-    out.push(section('Abilities', div({ flexWrap: 'wrap' }, abilities.map((a) =>
-      div({ ...GLASS, borderLeft: `4px solid ${ABILITY_COLORS[a.rank] || INK}`, padding: '8px 14px', marginRight: 10, marginBottom: 8, fontSize: 16 }, a.title)))));
-  }
-  return out;
 }
 
 function ratingsBody(p, color) {
@@ -132,11 +96,12 @@ function seasonBody(seasonRows) {
 /**
  * @param {object} p      Player row
  * @param {object} team   roster/team row from getRosterFor (may be null)
- * @param {string} view   "overview" | "ratings" | "weekly" | "season"
- * @param {object} data   { weekly, season } for those views
+ * @param {string} view   "overview" | "back" | "ratings" | "weekly" | "season"
+ * @param {object} data   { weekly, season } for those views, { art } for the front
  * @returns {Promise<Buffer>} JPEG
  */
 export async function renderPlayerCard(p, team = null, view = 'overview', data = {}) {
+  if (view === 'overview' || view === 'back') return renderCollectorCard(p, team, view, data.art);
   // Some rows carry only the abbreviation; the look is keyed by name.
   const abbr = normalizeAbbr(team?.team_abbrName ?? p.team_abbrName);
   const teamName = team?.team_name || p.team_name || TEAMS[abbr]?.name || '';
@@ -146,8 +111,7 @@ export async function renderPlayerCard(p, team = null, view = 'overview', data =
   const body =
     view === 'ratings' ? ratingsBody(p, foil.bar)
       : view === 'weekly' ? weeklyBody(data.weekly)
-        : view === 'season' ? seasonBody(data.season)
-          : overviewBody(p, foil.bar);
+        : seasonBody(data.season);
   return renderStage([
     hero(p, look),
     statTiles([

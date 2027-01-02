@@ -53,6 +53,7 @@ import {
   getRosterFor,
   getPlayerWeeklyStats,
   getPlayerSeasonStats,
+  getRecapArt,
   getTeamOverview,
   getTeamStatLeaders,
   getRivalry,
@@ -94,6 +95,7 @@ import {
   routeUrl,
   ROUTES,
   playerViewRow,
+  playerFlipRow,
   playerChoicesEmbed,
   scoresEmbed,
   compareEmbed,
@@ -249,6 +251,8 @@ async function renderPlayerView(player, team, view) {
       "Season stats"
     );
     console.log(`[PLAYER] season rows: ${Array.isArray(data.season) ? data.season.length : 0}`);
+  } else if (view === "overview") {
+    data.art = await getRecapArt(player);
   }
   // The card image, with the view dropdown under it. If rendering fails for
   // any reason, fall back to the text card so /player still answers.
@@ -263,11 +267,14 @@ async function renderPlayerView(player, team, view) {
       // edits the message in place.
       attachments: [],
       files: [new AttachmentBuilder(png, { name: filename })],
-      components: [playerViewRow(player.id, view)],
+      components: [
+        ...(view === "overview" || view === "back" ? [playerFlipRow(player.id, view)] : []),
+        playerViewRow(player.id, view === "back" ? "overview" : view),
+      ],
     };
   } catch (err) {
     console.error(`[PLAYER] card render failed, using text card: ${err.message}`);
-    const payload = playerEmbed(player, team, view, data);
+    const payload = playerEmbed(player, team, view === "back" ? "overview" : view, data);
     return { ...payload, attachments: [] };
   }
 }
@@ -327,13 +334,13 @@ async function handleTeamStatsViewSelect(interaction) {
   }
 }
 
-// The Overview / Full Ratings / Weekly / Season dropdown under a player card.
-async function handlePlayerViewSelect(interaction) {
+// The dropdown and the Flip button under a player card.
+async function handlePlayerView(interaction) {
   // Edit the existing message in place rather than posting a new one.
   await interaction.deferUpdate();
   try {
-    const playerId = interaction.customId.split(":")[1];
-    const view = interaction.values?.[0] ?? "overview";
+    const [, playerId, side] = interaction.customId.split(":");
+    const view = side ?? interaction.values?.[0] ?? "overview";
     const player = await getPlayerById(playerId);
     if (!player) {
       await interaction.editReply({
@@ -512,10 +519,10 @@ client.on(Events.InteractionCreate, async (interaction) => {
 
   // Player card view switcher — must be checked before the trade handler.
   if (
-    interaction.isStringSelectMenu() &&
-    interaction.customId.startsWith("player_view:")
+    (interaction.isStringSelectMenu() && interaction.customId.startsWith("player_view:")) ||
+    (interaction.isButton() && interaction.customId.startsWith("player_flip:"))
   ) {
-    await handlePlayerViewSelect(interaction);
+    await handlePlayerView(interaction);
     return;
   }
 

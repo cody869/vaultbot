@@ -2,6 +2,8 @@
 import {
   EmbedBuilder,
   ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
   StringSelectMenuBuilder,
 } from "discord.js";
 import { teamEmoji, teamEmojiByName, abbrFromName, devEmoji } from "./emoji.js";
@@ -410,7 +412,7 @@ const POSITION_RATINGS = {
 };
 
 // Map a Madden position string to one of the groups above.
-function positionGroup(posRaw) {
+export function positionGroup(posRaw) {
   const pos = String(posRaw ?? "").toUpperCase();
   if (pos === "QB") return "QB";
   if (["HB", "RB", "FB"].includes(pos)) return "RB";
@@ -509,6 +511,17 @@ export function playerViewRow(playerId, view) {
       }))
     );
   return new ActionRowBuilder().addComponents(menu);
+}
+
+// Turns the player card over. Only the two sides of the card have it.
+export function playerFlipRow(playerId, view) {
+  const back = view === "back";
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`player_flip:${playerId}:${back ? "overview" : "back"}`)
+      .setLabel(back ? "Flip to front" : "Flip to ratings")
+      .setStyle(ButtonStyle.Secondary)
+  );
 }
 
 // Header shared by every view: big title, OVR, bio line.
