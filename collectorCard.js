@@ -20,6 +20,7 @@ import { TEAMS } from './teamLogos.js';
 import { fmtMoney, positionGroup } from './embeds.js';
 import { SECOND, devTrait, loadPortrait, splitName, heightText, numberOf } from './wideCard.js';
 import { getRecapArt } from './vault.js';
+import { stadiumImage } from './stadium.js';
 import { PANEL_COLORS, CONDENSED, mix, esc, widthOf, dataUri, draw, scoped } from './svgKit.js';
 
 const W = 750, H = 1050;
@@ -106,11 +107,9 @@ const defs = (c) => {
   const foil = c.foil ?? [c.trim, c.trim];
   return `<defs><linearGradient id="foil" x1="0" y1="0" x2="1" y2="1">${stops(foil)}</linearGradient>
     <linearGradient id="trim" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="${W}" y2="${H}">${stops([...foil, ...foil])}</linearGradient>
-    <linearGradient id="beam" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c.team}" stop-opacity=".9"/><stop offset="1" stop-color="${c.team}" stop-opacity="0"/></linearGradient>
     <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1"><stop offset=".55" stop-color="${c.dark}" stop-opacity="0"/><stop offset=".8" stop-color="${c.dark}"/></linearGradient>
     <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".55"/><stop offset=".25" stop-color="#000" stop-opacity="0"/></linearGradient>
     <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c.team}"/><stop offset="1" stop-color="${c.dark}"/></linearGradient>
-    <radialGradient id="shade"><stop offset=".45" stop-opacity=".62"/><stop offset="1" stop-opacity="0"/></radialGradient>
     <filter id="edge" x="-20%" y="-20%" width="140%" height="140%"><feMorphology in="SourceAlpha" operator="dilate" radius="1"/><feGaussianBlur stdDeviation=".7"/>
       <feComponentTransfer result="o"><feFuncR type="linear" slope="0" intercept="1"/><feFuncG type="linear" slope="0" intercept="1"/><feFuncB type="linear" slope="0" intercept="1"/><feFuncA type="linear" slope=".7"/></feComponentTransfer>
       <feMerge><feMergeNode in="o"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
@@ -118,23 +117,14 @@ const defs = (c) => {
 };
 export const foilLine = (d, width = 5) => `<path d="${d}" fill="none" stroke="url(#trim)" stroke-width="${width}"/>`;
 
-/** Floodlights, stands and streaks in the team's colour. */
-export function stadium(c) {
-  const lamp = (x, r) => `<g transform="translate(${x} 318) rotate(${r}) scale(.95)"><path d="M-70 20L-330 620H180L70 20Z" fill="url(#beam)" opacity=".55"/>${[0, 1, 2].map((j) => [0, 1, 2, 3, 4, 5].map((i) =>
-    `<circle cx="${-62 + i * 25}" cy="${j * 23}" r="22" fill="${c.team}" opacity=".35"/><circle cx="${-62 + i * 25}" cy="${j * 23}" r="8" fill="#fff"/>`).join('')).join('')}</g>`;
-  const crowd = Array.from({ length: 260 }, (_, i) => `<circle cx="${(i * 89) % W}" cy="${590 + ((i * 47) % 190)}" r="2.6" fill="${i % 7 ? c.team : WHITE}" opacity="${0.3 + (i % 4) * 0.12}"/>`).join('');
-  const streaks = [[20, 470, 300, 9, c.trim], [520, 250, 260, 7, c.trim], [470, 560, 330, 12, c.trim], [330, 120, 230, 5, c.team], [0, 720, 260, 10, c.team]]
-    .map(([x, y, l, h, fill]) => `<path d="M${x} ${y}l${l} ${-l * 0.36}l${-l * 0.16} ${l * 0.0576 + h}z" fill="${fill}" opacity=".85"/>`).join('');
-  return `<rect width="${W}" height="${H}" fill="#05090c"/><rect width="${W}" height="${H}" fill="${c.dark}" opacity=".8"/>${lamp(150, -14)}${lamp(640, 14)}
-    <path d="M0 560Q375 690 750 540V800H0Z" opacity=".5"/><path d="M0 560Q375 690 750 540" stroke="${c.team}" stroke-width="5" fill="none"/><path d="M0 640Q375 760 750 620" stroke="${c.team}" stroke-width="12" opacity=".55" fill="none"/>${crowd}${streaks}`;
-}
-
+/** The stadium in the team's colour, as detailed as its place needs (see stadiumImage). */
+export const stadium = (c, big, exact) => stadiumImage(c.team, big, exact);
 export const badgeLogo = (c, x, y, w, h) => `<image href="${c.logo ?? (c.abbr ? dataUri(`./logos/svg/${c.abbr}.svg`, 'svg+xml') : dataUri('./logos/XCFL.png', 'png'))}" x="${x}" y="${y}" width="${w}" height="${h}"/>`;
 export const wedge = (c, k) => `<g transform="translate(26 26) scale(${k})"><path d="M0 0H282L240 42V60L60 240H42L0 282Z" fill="${c.team}"/><path d="M0 0H252L216 36V50L50 216H36L0 252Z" fill="${c.dark}"/>
   <path d="M262 0L224 38V54L54 224H38L0 262" fill="none" stroke="url(#foil)" stroke-width="5"/><g filter="url(#edge)">${badgeLogo(c, 20, 18, 128, 112)}</g></g>`;
 /** The stadium filling a wider shape on another graphic: `width` from (x, y), starting `from` units down the scene. */
 export const arena = (c, shape, x, y, width, from, dim, key) => scoped(`${defs(c)}<clipPath id="box"><path d="${shape}"/></clipPath><g clip-path="url(#box)">
-  <g transform="translate(${x} ${y}) scale(${width / W}) translate(0 ${-from})">${stadium(c)}</g><path d="${shape}" fill="${c.dark}" opacity="${dim}"/></g>`, key);
+  <g transform="translate(${x} ${y}) scale(${width / W}) translate(0 ${-from})">${stadium(c, width > 1000, false)}</g><path d="${shape}" fill="${c.dark}" opacity="${dim}"/></g>`, key);
 /** A team's logo with the thin light edge that keeps dark ones visible. */
 export const edgedLogo = (c, x, y, w, h, key) => scoped(`${defs(c)}<g filter="url(#edge)">${badgeLogo(c, x, y, w, h)}</g>`, key);
 /** Big slab lettering, as on the name plate. */
@@ -172,13 +162,13 @@ export const sheet = (c, inner) => `<svg xmlns="http://www.w3.org/2000/svg" widt
 
 const best = (c, keys) => [...keys].sort((a, b) => c.p[b] - c.p[a]).slice(0, 3).map((k) => [c.p[k], NAMES[k][1] ?? NAMES[k][0]]);
 
-function front(c, { art, photo }) {
-  const figure = art ? `<rect width="${W}" height="${H}" fill="#04080a"/><image href="${art}" x="26" y="26" width="698" height="850"/>`
-    : stadium(c) + (photo ? `<ellipse cx="375" cy="560" rx="400" ry="430" fill="url(#shade)"/><image href="${photo}" x="5" y="76" width="740" height="740"/>`
+function front(c, { art, player }) {
+  const scene = art ? `<rect width="${W}" height="${H}" fill="#04080a"/><image href="${art}" x="26" y="26" width="698" height="850"/>`
+    : stadium(c) + (player
       // No picture at all: the jersey number, or the logo.
-      : c.number ? text(c.number, 375, 650, 430, { font: SLAB, weight: 400, fill: c.team, extra: 'stroke="#fff" stroke-width="16"' })
-        : badgeLogo(c, 145, 260, 460, 430));
-  return sheet(c, `${figure}<rect width="${W}" height="${H}" fill="url(#sky)"/><rect width="${W}" height="${H}" fill="url(#floor)"/>${wedge(c, 0.92)}${corner(c)}
+      ?? (c.number ? text(c.number, 375, 650, 430, { font: SLAB, weight: 400, fill: c.team, extra: 'stroke="#fff" stroke-width="16"' })
+        : badgeLogo(c, 145, 260, 460, 430)));
+  return sheet(c, `${scene}<rect width="${W}" height="${H}" fill="url(#sky)"/><rect width="${W}" height="${H}" fill="url(#floor)"/>${wedge(c, 0.92)}${corner(c)}
     ${panel(c, best(c, c.skills), (x) => x)}${panel(c, best(c, c.athletic), (x) => W - x)}${plaque(c)}${tab(c)}`);
 }
 
@@ -230,6 +220,20 @@ function back(c) {
 // --- pictures --------------------------------------------------------------------
 
 const uri = (buf, type) => `data:image/${type};base64,${buf.toString('base64')}`;
+
+/** A cut-out figure, 740 wide with its top at `y`, with the team's colour glowing round its edge. */
+export async function figure(c, src, y) {
+  // The glow is soft, so it is made at a quarter of the size, which takes a tenth of the time.
+  const size = 400, pad = 30, full = size + pad * 2, input = Buffer.from(src.slice(src.indexOf(',') + 1), 'base64');
+  const shape = await sharp(await sharp(input).resize(size, size, { fit: 'contain', background: '#00000000' }).ensureAlpha().extend({ top: pad, bottom: pad, left: pad, right: pad, background: '#00000000' }).png({ compressionLevel: 2 }).toBuffer()).extractChannel(3).raw().toBuffer();
+  const halo = async (color, blur, strength) => {
+    const soft = await sharp(shape, { raw: { width: full, height: full, channels: 1 } }).blur(blur).linear(strength, 0).extractChannel(0).raw().toBuffer();
+    return { input: await sharp({ create: { width: full, height: full, channels: 3, background: color } }).joinChannel(soft, { raw: { width: full, height: full, channels: 1 } }).png({ compressionLevel: 2 }).toBuffer() };
+  };
+  const glow = await sharp({ create: { width: full, height: full, channels: 4, background: '#00000000' } }).composite([await halo(mix(c.team, WHITE, 0.15), 11, 0.95), await halo(mix(c.team, WHITE, 0.55), 2.8, 0.6)]).png({ compressionLevel: 2 }).toBuffer();
+  const unit = 740 / size;
+  return `<image href="${uri(glow, 'png')}" x="${5 - pad * unit}" y="${y - pad * unit}" width="${full * unit}" height="${full * unit}"/><image href="${src}" x="5" y="${y}" width="740" height="740"/>`;
+}
 
 // How far along a wide picture the card's part sits, 0 left to 1 right. The Vault's card art page (staging/CardCrop.jsx) uses the same number.
 const RECAP_X = 0.78;
@@ -311,7 +315,8 @@ export async function renderCollectorCard(p, team = null, art = null) {
     const out = draw(svg, w), raw = { width: out.width, height: out.height, channels: 4 };
     return { input: await sharp(out.pixels, { raw }).composite([{ input: corners, blend: 'dest-in' }]).raw().toBuffer(), raw, left, top: 0 };
   };
-  const sides = [await side(front(c, { art: scene, photo: scene ? null : await portrait(c) }), 0), await side(back(c), w + GAP)];
+  const photo = scene ? null : await portrait(c);
+  const sides = [await side(front(c, { art: scene, player: photo && await figure(c, photo, 76) }), 0), await side(back(c), w + GAP)];
   return sharp({ create: { width: w * 2 + GAP, height: h, channels: 4, background: '#00000000' } }).composite(sides).webp({ quality: 88, effort: 2 }).toBuffer();
 }
 
@@ -364,14 +369,14 @@ export async function miniCard(p, x, y, w, key, { team = null, art = true } = {}
   const scene = bytes ? await cropArt(bytes).catch(() => null) : null, photo = scene ? null : await portrait(c);
   // Shrunk to the size it is drawn at, which looks cleaner and draws much faster.
   const at = async (src, units) => uri(await sharp(Buffer.from(src.slice(src.indexOf(',') + 1), 'base64')).resize(Math.round((units / W) * w)).png({ compressionLevel: 2 }).toBuffer(), 'png');
-  const figure = scene ? `<rect width="${W}" height="${H}" fill="#04080a"/><image href="${await at(scene, 698)}" x="26" y="26" width="698" height="850"/>`
-    : stadium(c) + (photo ? `<ellipse cx="375" cy="560" rx="400" ry="430" fill="url(#shade)"/><image href="${await at(photo, 740)}" x="5" y="66" width="740" height="740"/>` : badgeLogo(c, 175, 270, 400, 380));
-  return miniFrame(c, x, y, w, key, figure, `${text(p.player_ovr ?? '—', 696, 160, 150, { anchor: 'end', extra: 'transform="skewX(-8) translate(20 0)"' })}
+  const back = scene ? `<rect width="${W}" height="${H}" fill="#04080a"/><image href="${await at(scene, 698)}" x="26" y="26" width="698" height="850"/>`
+    : stadium(c, false) + (photo ? await figure(c, await at(photo, 740), 66) : badgeLogo(c, 175, 270, 400, 380));
+  return miniFrame(c, x, y, w, key, back, `${text(p.player_ovr ?? '—', 696, 160, 150, { anchor: 'end', extra: 'transform="skewX(-8) translate(20 0)"' })}
     ${text(c.pos || '—', 694, 226, 64, { anchor: 'end', fill: c.soft, extra: 'transform="skewX(-8) translate(28 0)"' })}`);
 }
 
 /** The same card for a draft pick: its round, where the player would stand. */
 export function pickCard({ round, first, last, badge }, team, x, y, w, key) {
   const c = { ...teamFacts(team), first, last, badge };
-  return miniFrame(c, x, y, w, key, stadium(c) + (round ? slab(round, 375, 640, 330, 560) : badgeLogo(c, 175, 270, 400, 380)), '');
+  return miniFrame(c, x, y, w, key, stadium(c, false) + (round ? slab(round, 375, 640, 330, 560) : badgeLogo(c, 175, 270, 400, 380)), '');
 }

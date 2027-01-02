@@ -45,3 +45,9 @@ test("a playoff card draws with recap art, without a photo, and without stats", 
   for (const performers of [{ star: { ...star, art } }, { star: { ...star, art: Buffer.from("broken") } }, { star }, { star: { name: "Jo Test", line: "3 TD" } }, undefined])
     assert.deepEqual(await size(await renderScorebugCard({ round: "Super Bowl", teamA: A, teamB: B, performers })), ["png", 1500, 800]);
 });
+
+test("a playoff final draws with all three performers", async () => {
+  const star = (name) => ({ name, line: "16 rushes, 143 yds, 1 TD", player: { player_fullName: name } });
+  const png = await renderScorebugCard({ round: "Divisional Round", teamA: { abbr: "MIA", score: 31, record: "12-5" }, teamB: { abbr: "DET", score: 20 }, performers: { star: star("A One"), second: star("B Two"), other: star("C Three") } });
+  assert.deepEqual([...png.subarray(1, 4)], [0x50, 0x4e, 0x47]);
+});

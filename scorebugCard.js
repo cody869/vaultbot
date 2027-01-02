@@ -16,7 +16,7 @@
 // Anything missing is left out: with no photo of the star, the team's logo takes that place.
 
 import { mix, draw } from './svgKit.js';
-import { facts, text, fitted, label, small, slab, arena, edgedLogo, portrait, cropArt, page } from './collectorCard.js';
+import { facts, text, fitted, label, small, slab, arena, edgedLogo, portrait, cropArt, cut, page } from './collectorCard.js';
 
 const W = 1500, WHITE = '#FFFFFF', INK = '#07090C';
 const look = ({ abbr }) => facts({}, { team_abbrName: abbr });
@@ -53,7 +53,7 @@ async function playoff({ round, teamA, teamB, performers = {} }) {
     : photo ? `<image href="${photo}" x="-20" y="120" width="660" height="660"/>` : edgedLogo(a, 77, 180, 480, 420, 'h');
   const box = (p, x, w) => (p ? `<path d="${cut(x, 668, w, 88, 14)}" fill="#05070A" opacity=".72"/>${fitted(p.name, x + w / 2, 706, 34, w - 24)}${fitted(p.line, x + w / 2, 741, 28, w - 24, small(600, '#DDE2EA'))}` : '');
   const gold = round === 'Super Bowl' ? '#F9C23C' : WHITE;
-  return page(800, a, b, `${arena(a, left, 20, 20, 1070, 440, 0.08, 'a')}${arena(b, right, 980, 20, 500, 400, 0.55, 'b')}
+  return page(800, a, b, `${arena(a, left, 20, 20, 1070, 440, 0.32, 'a')}${arena(b, right, 980, 20, 500, 400, 0.55, 'b')}
     ${scene ? '' : `<g opacity=".16">${edgedLogo(a, 430, 130, 640, 560, 'w')}</g>`}${figure}
     <defs><linearGradient id="ground" x1="0" y1="0" x2="0" y2="1"><stop offset=".6" stop-color="${a.dark}" stop-opacity="0"/><stop offset="1" stop-color="${a.dark}"/></linearGradient></defs><path d="${left}" fill="url(#ground)"/>
     ${star ? `<path d="M44 658L74 628H560L590 658V756H44Z" fill="${a.dark}" stroke="${hero.trim}" stroke-width="4"/>${slab(star.name, 317, 690, 50, 490)}${fitted(star.line, 317, 737, 34, 500, small(700, WHITE))}` : ''}
