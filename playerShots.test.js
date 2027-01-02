@@ -32,7 +32,11 @@ test("calm bright pictures are close-ups, busy or dark ones are not", async () =
   assert.ok(isCloseUp(await measure(jpeg)));
   const noise = await sharp({ create: { width: 320, height: 180, channels: 3, background: "#777", noise: { type: "gaussian", mean: 128, sigma: 90 } } }).jpeg().toBuffer();
   assert.ok(!isCloseUp(await measure(noise)));
-  assert.ok(!isCloseUp({ light: 20, busy: 0.05 }));
+  assert.ok(!isCloseUp({ light: 20, busy: 0.05, grass: 0 }));
+  // In front of a crowd: busier, little grass. A wide play: as busy, mostly grass.
+  assert.ok(isCloseUp({ light: 68, busy: 0.18, grass: 0.19 }));
+  assert.ok(!isCloseUp({ light: 68, busy: 0.18, grass: 0.5 }));
+  assert.ok((await measure(jpeg)).grass > 0.9);
 });
 
 test("huddles, backs, menus, poor shots and disagreements are refused", () => {
@@ -52,13 +56,25 @@ test("the crop never includes the scoreboard or the strip along the top", () => 
 
 test("at most three different moments per player, only wanted players", async () => {
   let closer = 0;
-  const looks = async (batch) => batch.flatMap((_, i) => [{ cell: i + 1, team: "home", number: 9 }, { cell: i + 1, team: "home", number: 50 }]).concat({ cell: 99, team: "home", number: 9 });
+  const looks = async (batch) => ({ finds: batch.flatMap((_, i) => [{ cell: i + 1, team: "home", number: 9 }, { cell: i + 1, team: "home", number: 50 }]).concat({ cell: 99, team: "home", number: 9 }), moments: [] });
   const r = await findShots(job, frames(30), { looks, closer: async () => { closer += 1; return fine; } });
   assert.deepEqual([r.shots.length, closer, new Set(r.shots.map((s) => s.roster_id)).size], [3, 6, 1]);
   const near = await findShots(job, frames(5, 2), { looks, closer: async () => fine });
   assert.equal(near.shots.length, 2);
   assert.equal((await findShots(job, frames(5), { looks, closer: async () => ({ ...fine, huddle: true }) })).shots.length, 0);
   assert.deepEqual((({ width, height }) => [width, height])(await sharp(await sheet(frames(7))).metadata()), [1440, 810]);
+});
+
+test("promising moments are looked at again, other players are not", async () => {
+  const moments = [{ cell: 1, team: "home", number: 9 }, { cell: 2, team: "unclear", number: null }, { cell: 3, team: "home", number: 50 }, { cell: 99, team: "home", number: 9 }];
+  let asked = null, sheets = 0;
+  const looks = async () => { sheets += 1; return sheets === 1 ? { finds: [], moments } : { finds: [{ cell: 1, team: "home", number: 9 }], moments }; };
+  const near = async (times) => { asked = times; return [{ at: 1.5, jpeg }]; };
+  const r = await findShots(job, frames(4), { looks, closer: async () => fine, near });
+  assert.deepEqual([asked, sheets, r.shots.map((s) => s.at)], [[0, 20], 2, [1.5]]);
+  sheets = 0;
+  const failed = await findShots(job, frames(4), { looks, closer: async () => fine, near: async () => { throw new Error("x"); } });
+  assert.equal(failed.shots.length, 0);
 });
 
 test("a scan always reports back, whatever goes wrong", async () => {

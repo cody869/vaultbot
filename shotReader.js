@@ -3,6 +3,8 @@
 // Two reads per picture. The first looks at contact sheets of small pictures and
 // names team and number. The second looks at one full picture without being told
 // what the first one said. Only when both agree is the shot kept.
+// The first read also points out players shown alone but turned away or cut off.
+// Those moments are looked at again in finer steps.
 //
 // Env: ANTHROPIC_API_KEY required, PLAYER_SHOT_MODEL optional.
 import Anthropic from "@anthropic-ai/sdk";
@@ -29,7 +31,8 @@ Read the number from the jersey itself. Never work it out from a name, the score
 
 const object = (properties) => ({ type: "object", additionalProperties: false, required: Object.keys(properties), properties });
 const TEAM = { type: "string", enum: ["away", "home", "unclear"] };
-const SHEET = object({ finds: { type: "array", items: object({ cell: { type: "integer" }, team: TEAM, number: { type: "integer" } }) } });
+const SHEET = object({ finds: { type: "array", items: object({ cell: { type: "integer" }, team: TEAM, number: { type: "integer" } }) },
+  moments: { type: "array", items: object({ cell: { type: "integer" }, team: TEAM, number: { type: ["integer", "null"] } }) } });
 const SHOT = object({
   team: TEAM,
   number: { type: ["integer", "null"] },
@@ -73,7 +76,7 @@ export async function sheet(frames) {
 const teams = (job) => `The away team is the ${job.away}. The home team is the ${job.home}. Tell them apart by helmet logo and jersey.`;
 
 export const readSheet = async (frames, job, usage) => (await ask([await sheet(frames)],
-  `${teams(job)}\nEach small picture has its number in the top left corner. List the good pictures with the player's team and jersey number. Most sheets have none, and then the list is empty.`, SHEET, usage))?.finds ?? [];
+  `${teams(job)}\nEach small picture has its number in the top left corner. In finds, list the good pictures with the player's team and jersey number. In moments, list the pictures that are not good enough but show one player up close as the clear subject, outside any huddle, who may turn to the camera a moment earlier or later. Give his number only when you can read it, otherwise null. Most sheets have neither, and then both lists are empty.`, SHEET, usage)) ?? { finds: [], moments: [] };
 
 export const readShot = (frame, job, usage) => ask([frame.jpeg],
   `${teams(job)}\nDescribe the main player in this picture. covered is true when a menu, banner or transition lies over his helmet or number. quality is 1 to 5: how good this is as a portrait of him alone (sharp, large, well lit, whole helmet and chest in view). box is where he is, from his helmet down to where he leaves the picture or something hides him, such as a banner or the scoreboard, on a scale from 0 to 1000 across and 0 to 1000 down.`, SHOT, usage);
@@ -99,25 +102,39 @@ export function cropBox({ left, top, right, bottom }, width, height) {
 /**
  * The best shots of each wanted player in one game.
  * job: { home, away, targets: [{ roster_id, team, number }] }, frames: [{ at, jpeg }].
+ * near(times), when given, fetches more frames around those moments.
  * Returns { shots: [{ roster_id, at, quality, jpeg }], usage }.
  */
-export async function findShots(job, frames, { looks = readSheet, closer = readShot } = {}) {
+export async function findShots(job, frames, { looks = readSheet, closer = readShot, near } = {}) {
   const usage = { reads: 0, input: 0, output: 0 }, wanted = new Map();
   for (const t of job.targets) {
     const side = t.team === job.home ? "home" : t.team === job.away ? "away" : null;
     if (side && /^\d{1,2}$/.test(t.number ?? "")) wanted.set(`${side} ${Number(t.number)}`, { ...t, finds: [] });
   }
-  for (let i = 0; i < frames.length; i += CELL.per) {
-    const batch = frames.slice(i, i + CELL.per);
-    for (const f of await looks(batch, job, usage)) {
-      const frame = batch[f.cell - 1], who = wanted.get(`${f.team} ${f.number}`);
-      if (frame && who) who.finds.push({ ...f, frame });
+  const again = new Set();
+  const read = async (list) => {
+    for (let i = 0; i < list.length; i += CELL.per) {
+      const batch = list.slice(i, i + CELL.per), { finds, moments } = await looks(batch, job, usage);
+      for (const f of finds) {
+        const frame = batch[f.cell - 1], who = wanted.get(`${f.team} ${f.number}`);
+        if (frame && who) { who.finds.push({ ...f, frame }); again.add(frame.at); }
+      }
+      // A player whose number shows and who is not wanted needs no second look.
+      for (const m of moments) {
+        const frame = batch[m.cell - 1];
+        if (frame && (m.number === null || m.team === "unclear" || wanted.has(`${m.team} ${m.number}`))) again.add(frame.at);
+      }
     }
+  };
+  await read(frames);
+  if (near && again.size) {
+    try { await read(await near([...again])); } catch (err) { console.error(`[SHOTS] the closer look failed: ${err.message}`); }
   }
   const shots = [];
   for (const who of wanted.values()) {
     const good = [];
     // Spread the reads over the game: one from each moment first, then the rest.
+    who.finds.sort((a, b) => a.frame.at - b.frame.at);
     const moments = who.finds.map((f, i, all) => ({ f, first: i === 0 || f.frame.at - all[i - 1].frame.at > APART }));
     for (const { f } of moments.sort((a, b) => b.first - a.first).slice(0, TRIES)) {
       const shot = await closer(f.frame, job, usage);

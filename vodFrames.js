@@ -1,7 +1,9 @@
 // vodFrames.js: likely player close-ups from a saved Twitch stream.
 //
-// Uses the same web player route as twitchFrame.js. Only the key frames are
-// decoded (Twitch sends one every two seconds), so a whole game stays cheap.
+// Uses the same web player route as twitchFrame.js. The first pass decodes only
+// the key frames (Twitch sends one every two seconds), so a whole game stays cheap.
+// Many close-ups last about a second, so the promising moments get a second,
+// finer look through near().
 import { spawn } from "node:child_process";
 import ffmpegStatic from "ffmpeg-static";
 import sharp from "sharp";
@@ -10,6 +12,8 @@ const FFMPEG = process.env.FFMPEG_PATH || ffmpegStatic;
 const CLIENT_ID = "kimne78kx3ncx6brgo4mv6wki5h1ko"; // Twitch web player's public client id
 const MAX_FRAMES = 300; // most close-ups kept from one game
 const WORKERS = 3;
+const AROUND = 2.5; // seconds looked at on each side of a promising moment
+const MAX_NEAR = 240; // most pictures kept from the finer look
 
 const get = (url, opts = {}) => fetch(url, { ...opts, signal: AbortSignal.timeout(40_000) });
 
@@ -80,10 +84,11 @@ export function splitJpegs(buffer) {
   return out;
 }
 
-function keyFrames(piece) {
+/** The pictures in one piece of video: its key frames, or two a second. */
+function pictures(piece, fine = false) {
   return new Promise((resolve, reject) => {
-    const ff = spawn(FFMPEG, ["-loglevel", "error", "-threads", "1", "-skip_frame", "nokey", "-i", "pipe:0", "-vsync", "0",
-      "-vf", "scale='min(1280,iw)':-2", "-q:v", "3", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"]);
+    const ff = spawn(FFMPEG, ["-loglevel", "error", "-threads", "1", ...(fine ? [] : ["-skip_frame", "nokey"]), "-i", "pipe:0", "-vsync", "0",
+      "-vf", `${fine ? "fps=2," : ""}scale='min(1280,iw)':-2`, "-q:v", "3", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"]);
     const out = [];
     const timer = setTimeout(() => ff.kill("SIGKILL"), 40_000);
     ff.stdout.on("data", (d) => out.push(d));
@@ -95,8 +100,11 @@ function keyFrames(piece) {
   });
 }
 
-/** How bright and how busy the picture is above the scoreboard. Close-ups have a blurred background, so they are the calm ones. */
+/** How bright, how busy and how grassy the picture is above the scoreboard. */
 export async function measure(jpeg) {
+  const small = await sharp(jpeg).resize(64, 36, { fit: "fill" }).extract({ left: 0, top: 0, width: 64, height: 32 }).toColourspace("srgb").removeAlpha().raw().toBuffer();
+  let grass = 0;
+  for (let i = 0; i < small.length; i += 3) if (small[i + 1] > 25 && small[i + 1] > small[i] * 1.12 && small[i + 1] > small[i + 2] * 1.25) grass += 1;
   const g = await sharp(jpeg).resize(320, 180, { fit: "fill" }).extract({ left: 0, top: 0, width: 320, height: 160 }).greyscale().raw().toBuffer();
   let light = 0, busy = 0;
   for (let y = 1; y < 159; y += 1) for (let x = 1; x < 319; x += 1) {
@@ -104,36 +112,50 @@ export async function measure(jpeg) {
     light += g[i];
     if (Math.abs(4 * g[i] - g[i - 1] - g[i + 1] - g[i - 320] - g[i + 320]) > 40) busy += 1;
   }
-  return { light: light / (158 * 318), busy: busy / (158 * 318) };
+  return { light: light / (158 * 318), busy: busy / (158 * 318), grass: grass / (small.length / 3) };
 }
 
-export const isCloseUp = ({ light, busy }) => light > 65 && busy < 0.165;
+/** Most close-ups have a blurred, calm background. One in front of a crowd is busier, but shows little grass; a wide play shows a lot. */
+export const isCloseUp = ({ light, busy, grass }) => light > 65 && (busy < 0.165 || (busy < 0.24 && grass < 0.25));
 
-/** Every likely close-up in a recording: { frames: [{ at, jpeg }], looked }. `at` is in seconds. */
+/**
+ * Every likely close-up in a recording: { frames: [{ at, jpeg }], looked, near }. `at` is in seconds.
+ * near(times) looks again around those moments, twice a second, and resolves to more frames.
+ */
 export async function closeUps(id) {
-  const parts = await playlist(id), queue = [...parts], found = [], maps = new Map();
-  let looked = 0, lost = 0;
+  const parts = await playlist(id), maps = new Map();
   const bytes = async (url) => {
     const res = await get(url);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return Buffer.from(await res.arrayBuffer());
   };
-  await Promise.all(Array.from({ length: WORKERS }, async () => {
-    while (queue.length) {
-      const part = queue.shift();
-      try {
-        if (part.map && !maps.has(part.map)) maps.set(part.map, bytes(part.map));
-        const video = await bytes(part.url);
-        const shots = await keyFrames(part.map ? Buffer.concat([await maps.get(part.map), video]) : video);
-        for (const [i, jpeg] of shots.entries()) {
-          looked += 1;
-          const m = await measure(jpeg);
-          if (isCloseUp(m)) found.push({ at: Math.round(part.at + (i * part.length) / shots.length), jpeg: Buffer.from(jpeg), busy: m.busy });
-        }
-      } catch { lost += 1; }
-    }
-  }));
+  const look = async (pieces, { fine = false, wanted = () => true, most }) => {
+    const queue = [...pieces], found = [];
+    let looked = 0, lost = 0;
+    await Promise.all(Array.from({ length: WORKERS }, async () => {
+      while (queue.length) {
+        const part = queue.shift();
+        try {
+          if (part.map && !maps.has(part.map)) maps.set(part.map, bytes(part.map));
+          const video = await bytes(part.url);
+          const shots = await pictures(part.map ? Buffer.concat([await maps.get(part.map), video]) : video, fine);
+          for (const [i, jpeg] of shots.entries()) {
+            const at = part.at + (fine ? i / 2 : (i * part.length) / shots.length);
+            if (!wanted(at)) continue;
+            looked += 1;
+            const m = await measure(jpeg);
+            if (isCloseUp(m)) found.push({ at: Math.round(at * 10) / 10, jpeg: Buffer.from(jpeg), busy: m.busy });
+          }
+        } catch { lost += 1; }
+      }
+    }));
+    return { looked, lost, frames: found.sort((a, b) => a.busy - b.busy).slice(0, most).sort((a, b) => a.at - b.at) };
+  };
+  const { frames, looked, lost } = await look(parts, { most: MAX_FRAMES });
   if (!looked || lost > parts.length / 2) throw new Error("Most of the recording could not be read");
-  const frames = found.sort((a, b) => a.busy - b.busy).slice(0, MAX_FRAMES).sort((a, b) => a.at - b.at);
-  return { frames, looked };
+  const near = async (times) => (await look(
+    parts.filter((p) => times.some((t) => t + AROUND > p.at && t - AROUND < p.at + p.length)),
+    { fine: true, wanted: (at) => times.some((t) => Math.abs(t - at) <= AROUND), most: MAX_NEAR },
+  )).frames;
+  return { frames, looked, near };
 }

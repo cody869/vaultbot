@@ -27,12 +27,12 @@ export async function scanNext({ vault = playerShots, video = findVideo, frames 
       return "no recording";
     }
     const seen = await frames(recording.id);
-    const found = await find(job, seen.frames);
+    const found = await find(job, seen.frames, { near: seen.near });
     usage = found.usage;
     let saved = 0;
     for (const s of found.shots) {
       try {
-        await vault("save", { scan: job.scan, roster_id: s.roster_id, at: s.at, jpeg: s.jpeg.toString("base64") });
+        await vault("save", { scan: job.scan, roster_id: s.roster_id, at: Math.round(s.at), jpeg: s.jpeg.toString("base64") });
         saved += 1;
       } catch (err) { console.error(`[SHOTS] one shot was not saved: ${err.message}`); }
     }
