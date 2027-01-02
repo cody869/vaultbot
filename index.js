@@ -74,6 +74,8 @@ import {
 } from "./draftProspects.js";
 import { renderProspectCard } from "./prospectCard.js";
 import { renderPlayerCard } from "./playerCard.js";
+import { renderCompareCard } from "./compareCard.js";
+import { renderTeamCard } from "./teamCard.js";
 import {
   standingsEmbed,
   playoffPictureEmbed,
@@ -84,6 +86,7 @@ import {
   tradesEmbed,
   playerEmbed,
   playerUrl,
+  teamUrl,
   playerViewRow,
   playerChoicesEmbed,
   scoresEmbed,
@@ -200,6 +203,22 @@ function withTimeout(promise, ms, label) {
       setTimeout(() => reject(new Error(`${label} timed out after ${ms / 1000}s`)), ms)
     ),
   ]);
+}
+
+// A card image with its Vault links under it. If drawing fails for any reason,
+// the command answers with the text version instead.
+async function cardReply(draw, filename, alt, links, textVersion) {
+  try {
+    const png = await withTimeout(draw(), 20_000, "Card");
+    return {
+      content: `-# ${links.map(([name, url]) => `[${name}](<${url}>)`).join(" · ")}`,
+      embeds: [],
+      files: [new AttachmentBuilder(png, { name: filename, description: alt.slice(0, 1000) })],
+    };
+  } catch (err) {
+    console.error(`[CARD] ${filename} failed, using text: ${err.message}`);
+    return textVersion();
+  }
 }
 
 // Fetch whatever extra data a /player view needs, then render it.
@@ -748,7 +767,13 @@ client.on(Events.InteractionCreate, async (interaction) => {
           getRosterFor(p2.player_fullName),
         ]);
         const values = { a: playerTradeValue(p1), b: playerTradeValue(p2) };
-        await interaction.editReply(compareEmbed(p1, p2, team1, team2, values));
+        await interaction.editReply(await cardReply(
+          () => renderCompareCard(p1, p2, { teamA: team1, teamB: team2, values }),
+          "compare.png",
+          `${p1.player_fullName} (${p1.player_ovr ?? "?"} OVR) compared with ${p2.player_fullName} (${p2.player_ovr ?? "?"} OVR)`,
+          [p1, p2].map((p) => [p.player_fullName, playerUrl(p.player_fullName)]),
+          () => compareEmbed(p1, p2, team1, team2, values)
+        ));
         break;
       }
       case "team": {
@@ -773,7 +798,14 @@ client.on(Events.InteractionCreate, async (interaction) => {
           console.log(`[TEAM] lookup: ${query}`);
         }
         const data = await getTeamOverview(query);
-        await interaction.editReply(teamEmbed(data));
+        // No match: the text reply lists the teams to try.
+        await interaction.editReply(!data.found ? teamEmbed(data) : await cardReply(
+          () => renderTeamCard(data),
+          "team.png",
+          `${data.teamName} team card`,
+          [[`View ${data.teamName} on XCFL Vault`, teamUrl(data.teamName)]],
+          () => teamEmbed(data)
+        ));
         break;
       }
       case "teamstats": {

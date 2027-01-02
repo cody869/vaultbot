@@ -82,6 +82,8 @@ export function tierColor(v) {
 
 export function initialsOf(name) {
   const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  // "Byron Murphy II" is BM, not BI.
+  if (parts.length > 2 && /^(jr|sr|ii|iii|iv|v|vi)\.?$/i.test(parts[parts.length - 1])) parts.pop();
   if (!parts.length) return '?';
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();

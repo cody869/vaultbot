@@ -10,9 +10,11 @@
 // the HTTP request. This repo's images were verified end-to-end (rendered
 // correctly through the real card pipeline before switching). One caveat:
 // it's a personal repo, not an official asset source -- it could disappear
-// or go stale (its Washington entry is still "redskins.png", the pre-2022
-// branding). If a team's logo ever looks wrong or breaks, that mapping is
+// or go stale (its Washington entry is still the pre-2022 one, so the
+// Commanders use the Vault's own helmet image from logos/ instead). If a team's logo ever looks wrong or breaks, that mapping is
 // the first thing to check.
+
+import { fileURLToPath } from 'url';
 
 const LOGO_BASE = 'https://raw.githubusercontent.com/klunn91/team-logos/master/NFL';
 
@@ -54,7 +56,7 @@ const TEAMS = {
   SF:  { name: '49ers', color: '#AA0000', logoFile: '49ers', conf: 'NFC', div: 'West' },
   TB:  { name: 'Buccaneers', color: '#D50A0A', logoFile: 'buccaneers', conf: 'NFC', div: 'South' },
   TEN: { name: 'Titans', color: '#0C2340', logoFile: 'titans', conf: 'AFC', div: 'South' },
-  WAS: { name: 'Commanders', color: '#5A1414', logoFile: 'redskins', conf: 'NFC', div: 'East' } // stale asset, see note above
+  WAS: { name: 'Commanders', color: '#5A1414', logoPath: fileURLToPath(new URL('./logos/WAS.png', import.meta.url)), conf: 'NFC', div: 'East' } // our own copy, see note above
 };
 
 function getTeam(abbr) {
@@ -65,7 +67,7 @@ function getTeam(abbr) {
     abbr: key,
     name: t.name,
     color: t.color,
-    logoUrl: `${LOGO_BASE}/${t.logoFile}.png`,
+    logoUrl: t.logoPath ?? `${LOGO_BASE}/${t.logoFile}.png`,
     conf: t.conf,
     div: t.div,
   };

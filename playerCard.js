@@ -1,159 +1,132 @@
-// playerCard.js — renders the /player card in the same hero-card style as
-// /prospect (see heroCard.js), one image per dropdown view:
+// playerCard.js — the /player card, one image per dropdown view:
 //
 //   overview  contract, key ratings for the position, abilities
 //   ratings   every rating on file
 //   weekly    the latest season's game-by-game lines
 //   season    season-by-season totals
 //
-// Content is the same as the text card it replaces (embeds.js playerEmbed),
-// reusing its rating picks, money formatting and stat lines. Unlike a
-// prospect, a rostered player's ratings are public, so exact values show.
-//
-// The header is shared by every view: EA portrait in a medallion tinted with
-// the team colour, team logo + name, position / jersey / dev-trait pills,
-// OVR on the right, and an age / height / weight / experience row.
+// Every view shares the same top: the player's cut-out photo on solid team
+// colour with their jersey number behind, name, and overall. The rating picks,
+// money formatting and stat lines are the text card's (embeds.js playerEmbed).
+// A rostered player's ratings are public, so exact values show.
 
-import { loadFonts, loadLogoDataUri } from './cardKit.js';
-import { TEAMS, getTeam } from './teamLogos.js';
-import { normalizeAbbr, abbrFromName } from './emoji.js';
+import { normalizeAbbr } from './emoji.js';
+import { TEAMS } from './teamLogos.js';
 import {
   fmtMoney, fullRatings, blockingRatings, relevantRatings, weeklyStatLine, seasonStatLines,
 } from './embeds.js';
 import {
-  parseHex, toHex, FALLBACK_ACCENT, visibleAccent, renderMedallion, nameBlock, pill, badge, headerRow,
-  pillRow, statCell, section, muted, barRow, barGrid, renderHeroCard, div, LABEL,
-} from './heroCard.js';
+  div, WIDE, PAD, INNER, PANEL, INK, QUIET, LINE, teamLook, loadPortrait, devTag, img, cutout, wide, fitWide,
+  quiet, heading, fact, meter, renderWide,
+} from './wideCard.js';
 
-// Same portrait sources as the app's PlayerPortrait.jsx: M27 face-cropped
-// first, then the M26 image.
-const M27_PORTRAIT = (id) =>
-  `https://ratings-images-prod.pulse.ea.com/madden-nfl-27/portraits/${id}.png?im=FaceCrop,padding=0.7;Resize=(640)&q=80`;
-const M26_PORTRAIT = (id) => `https://ratings-images-prod.pulse.ea.com/madden-nfl-26/portraits/${id}.png`;
+export { loadPortrait };
 
-// EA portraits are head-and-shoulders cut-outs already framed by the face
-// crop, so they need far less zoom than the prospect portraits.
+// Framing for EA portraits inside a round medallion (the weekly digest).
 export const PORTRAIT_FRAMING = { scale: 1.05, originY: 0.5, dy: 0.06 };
 
-const DEV_TRAITS = {
-  xfactor: { label: 'X-Factor', color: '#F87171' },
-  superstar: { label: 'Superstar', color: '#C084FC' },
-  star: { label: 'Star', color: '#FACC15' },
-  normal: null, // no badge
-};
+const PHOTO = 320;
+const ABILITY_COLORS = { Platinum: '#E5E7EB', Gold: '#F2C94C', Silver: '#B9BEC7', Bronze: '#D69E6B' };
+const SUFFIX = /^(jr|sr|ii|iii|iv|v|vi)\.?$/i;
 
-function devTrait(raw) {
-  const t = String(raw ?? '').toLowerCase().trim();
-  if (t === '3' || t.includes('x-factor') || t.includes('xfactor')) return DEV_TRAITS.xfactor;
-  if (t === '2' || t.includes('superstar')) return DEV_TRAITS.superstar;
-  if (t === '1' || t === 'star') return DEV_TRAITS.star;
-  return DEV_TRAITS.normal;
-}
-
-const ABILITY_COLORS = { Platinum: '#E5E7EB', Gold: '#FACC15', Silver: '#CBD5E1', Bronze: '#D69E6B' };
-
-function ordinal(n) {
-  const s = n % 100;
-  if (s >= 11 && s <= 13) return `${n}th`;
-  return `${n}${{ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'}`;
+/** "Byron Murphy II" -> ["Byron", "Murphy II"]. A single name has no first part. */
+export function splitName(full) {
+  const parts = String(full || 'Unknown').trim().split(/\s+/);
+  const keep = parts.length > 2 && SUFFIX.test(parts[parts.length - 1]) ? 2 : 1;
+  return [parts.slice(0, -keep).join(' '), parts.slice(-keep).join(' ')];
 }
 
 function heightText(h) {
-  if (h == null || h === '') return null;
-  if (/^\d+$/.test(String(h).trim())) {
-    const inches = parseInt(h, 10);
-    return `${Math.floor(inches / 12)}'${inches % 12}"`;
-  }
-  return String(h);
+  if (h == null || h === '') return '—';
+  if (!/^\d+$/.test(String(h).trim())) return String(h);
+  const inches = parseInt(h, 10);
+  return `${Math.floor(inches / 12)}'${inches % 12}"`;
 }
 
-/** EA portrait for a portraitId as a PNG data URI (M27 face crop, then M26), or null. */
-export async function loadPortrait(portraitId) {
-  if (!portraitId) return null;
-  const id = String(portraitId).trim();
-  for (const url of [M27_PORTRAIT(id), M26_PORTRAIT(id)]) {
-    try {
-      return await loadLogoDataUri(url);
-    } catch {
-      /* try the next source */
-    }
-  }
-  return null;
+function hero(p, look, photo) {
+  const [first, last] = splitName(p.player_fullName);
+  const number = p.player_jerseyNum != null && p.player_jerseyNum !== '' ? String(p.player_jerseyNum) : null;
+  const textW = WIDE - PHOTO - PAD - 16;
+  return div({ height: 340, background: look.field, position: 'relative', overflow: 'hidden', color: look.on }, [
+    number ? div({ position: 'absolute', right: -14, top: -38 }, [wide(number, 330, { color: look.ghost })]) : null,
+    div({ position: 'absolute', left: 4, bottom: 0 }, [cutout(photo, p.player_fullName, PHOTO, look)]),
+    div({ position: 'absolute', left: PHOTO + 16, top: 0, width: textW, height: 340, flexDirection: 'column', justifyContent: 'space-between', padding: `${PAD}px 0` }, [
+      div({ alignItems: 'center' }, [
+        look.logo ? img(look.logo, 38, 38, { marginRight: 12 }) : null,
+        div({ fontSize: 18 }, [look.nick, p.player_position, number ? `#${number}` : null].filter(Boolean).join('  ·  ')),
+      ].filter(Boolean)),
+      div({ flexDirection: 'column' }, [
+        first ? div({ fontSize: 26, marginBottom: 4 }, first) : null,
+        wide(last.toUpperCase(), fitWide(last.toUpperCase(), textW, 62)),
+      ].filter(Boolean)),
+      div({ alignItems: 'flex-end' }, [
+        wide(p.player_ovr ?? '—', 76),
+        div({ flexDirection: 'column', marginLeft: 14, alignItems: 'flex-start' }, [
+          devTag(p.player_devTrait),
+          div({ fontSize: 17, marginTop: 8, marginBottom: 2 }, 'Overall'),
+        ].filter(Boolean)),
+      ]),
+    ]),
+  ].filter(Boolean));
 }
 
-// --- view bodies -----------------------------------------------------------
+const section = (title, body) => div({ flexDirection: 'column', padding: `26px ${PAD}px 0` }, [heading(title), ...[].concat(body)]);
 
-function overviewBody(p) {
-  const cl = p.player_contractLength;
-  const yl = p.player_contractYrsLeft;
-  const length = cl != null && yl != null ? `${yl}/${cl}` : cl != null ? `${cl}` : '—';
-  const cell = (label, value, unit) => statCell(label, value, { unit, width: '33.3%', size: 24, mb: 16 });
-  const out = [
-    section('Contract', div({ flexWrap: 'wrap' }, [
-      cell('Length', length, cl != null ? 'yrs' : null),
-      cell('Salary', fmtMoney(p.player_contractSalary)),
-      cell('Cap Hit', fmtMoney(p.player_capHit)),
-      cell('Bonus', fmtMoney(p.player_contractBonus)),
-      cell('Savings', fmtMoney(p.player_capSavings)),
-      cell('Penalty', fmtMoney(p.player_capPenalty)),
-    ])),
-  ];
+/** Ratings in columns, read top to bottom. */
+function ratingColumns(p, pairs, look, cols) {
+  const gap = 28, width = (INNER - gap * (cols - 1)) / cols, rows = Math.ceil(pairs.length / cols);
+  return div({ justifyContent: 'space-between' }, Array.from({ length: cols }, (_, c) =>
+    div({ flexDirection: 'column', width }, pairs.slice(c * rows, (c + 1) * rows).map(([label, k]) => meter(label, p[k], width, look.bright)))));
+}
 
+function overviewBody(p, look) {
+  const length = p.player_contractLength, left = p.player_contractYrsLeft;
+  const out = [section('Contract', div({}, [
+    fact('Years left', left != null ? (length != null ? `${left} of ${length}` : left) : '—'),
+    fact('Cap hit', fmtMoney(p.player_capHit)),
+    fact('Salary', fmtMoney(p.player_contractSalary)),
+    fact('Bonus', fmtMoney(p.player_contractBonus)),
+    fact('Savings', fmtMoney(p.player_capSavings)),
+    fact('Penalty', fmtMoney(p.player_capPenalty)),
+  ]))];
   const pairs = relevantRatings(p);
-  if (pairs.length) {
-    out.push(section('Key Ratings', barGrid(pairs.map(([label, k]) => barRow(label, Number(p[k]), p[k])))));
-  }
-
+  if (pairs.length) out.push(section('Key ratings', ratingColumns(p, pairs, look, 2)));
   const abilities = Array.isArray(p.abilities) ? p.abilities.filter((a) => a?.title) : [];
   if (abilities.length) {
     out.push(section('Abilities', div({ flexWrap: 'wrap' }, abilities.map((a) =>
-      div({ marginRight: 10, marginBottom: 10 }, [badge(a.title, ABILITY_COLORS[a.rank] || '#E5E7EB')])
-    ))));
+      div({ background: PANEL, borderLeft: `4px solid ${ABILITY_COLORS[a.rank] || INK}`, padding: '8px 14px', marginRight: 10, marginBottom: 8, fontSize: 16 }, a.title)))));
   }
   return out;
 }
 
-function ratingsBody(p) {
-  const pairs = fullRatings(p);
-  const out = [section('Full Ratings', pairs.length
-    ? barGrid(pairs.map(([label, k]) => barRow(label, Number(p[k]), p[k])))
-    : muted('No ratings on file.'))];
-  // TE only: the blocking group gets its own section under Full Ratings.
-  const blocking = blockingRatings(p);
-  if (blocking.length) {
-    out.push(section('Blocking', barGrid(blocking.map(([label, k]) => barRow(label, Number(p[k]), p[k])))));
-  }
-  return out;
+function ratingsBody(p, look) {
+  const pairs = fullRatings(p), blocking = blockingRatings(p);
+  return [
+    section('Full ratings', pairs.length ? ratingColumns(p, pairs, look, 3) : quiet('No ratings on file.')),
+    // Tight ends only: blocking gets its own section.
+    blocking.length ? section('Blocking', ratingColumns(p, blocking, look, 3)) : null,
+  ];
 }
 
-// A label column on the left, one or more lines of text on the right.
-function statLine(label, lines) {
-  return div({ alignItems: 'flex-start', marginBottom: 12 }, [
-    div({ width: 118, flexShrink: 0, fontSize: 16, color: '#E5DADA' }, label),
-    div({ flexDirection: 'column', flex: 1 }, lines.map((l) => div({ fontSize: 16, color: '#FFFFFF', marginBottom: 3 }, l))),
-  ]);
-}
+const statRow = (when, lines) => div({ borderTop: LINE, padding: '10px 0' }, [
+  div({ width: 150, flexShrink: 0, fontSize: 16, color: QUIET }, when),
+  div({ flexDirection: 'column', flex: 1 }, lines.map((l, i) => div({ fontSize: 16, marginTop: i ? 4 : 0 }, l))),
+]);
 
 function weeklyBody(weekly) {
-  const { season = null, weeks: all = [] } = weekly ?? {};
-  const rows = all.slice(0, 12)
-    .map((w) => ({ w, line: weeklyStatLine(w) }))
-    .filter((r) => r.line);
-  const title = `Weekly Stats${season != null ? ` — Season ${season}` : ''}`;
-  if (!all.length) return [section(title, muted('No weekly stats on file for this player.'))];
-  if (!rows.length) return [section(title, muted('No recorded stats in these weeks.'))];
-  return [section(title, div({ flexDirection: 'column' },
-    rows.map(({ w, line }) => statLine(`Week ${w.week_index ?? '?'}`, line.split(' • ')))))];
+  const all = weekly?.weeks ?? [];
+  const rows = all.slice(0, 12).map((w) => [w, weeklyStatLine(w)]).filter(([, line]) => line);
+  return [section(weekly?.season != null ? `Season ${weekly.season} by week` : 'By week', rows.length
+    ? rows.map(([w, line]) => statRow(`Week ${w.week_index ?? '?'}`, [line.split(' • ').join('  ·  ')]))
+    : quiet(all.length ? 'No recorded stats in these weeks.' : 'No weekly stats on file for this player.'))];
 }
 
 function seasonBody(seasonRows) {
-  const rows = (Array.isArray(seasonRows) ? seasonRows : []).slice(0, 8)
-    .map((r) => ({ r, parts: seasonStatLines(r) }))
-    .filter((x) => x.parts.length);
-  if (!Array.isArray(seasonRows) || !seasonRows.length) return [section('Season Stats', muted('No season stats on file for this player.'))];
-  if (!rows.length) return [section('Season Stats', muted('No recorded stats in these seasons.'))];
-  return [section('Season Stats', div({ flexDirection: 'column' },
-    rows.map(({ r, parts }) => statLine(`Season ${r.season}${r.gamesPlayed ? ` · ${r.gamesPlayed} GP` : ''}`, parts))))];
+  const all = Array.isArray(seasonRows) ? seasonRows : [];
+  const rows = all.slice(0, 8).map((r) => [r, seasonStatLines(r)]).filter(([, parts]) => parts.length);
+  return [section('By season', rows.length
+    ? rows.map(([r, parts]) => statRow(`Season ${r.season}${r.gamesPlayed ? ` · ${r.gamesPlayed} GP` : ''}`, parts))
+    : quiet(all.length ? 'No recorded stats in these seasons.' : 'No season stats on file for this player.'))];
 }
 
 /**
@@ -164,52 +137,25 @@ function seasonBody(seasonRows) {
  * @returns {Promise<Buffer>} PNG
  */
 export async function renderPlayerCard(p, team = null, view = 'overview', data = {}) {
-  const teamName = team?.team_name ?? p.team_name ?? '';
-  const abbr = normalizeAbbr(team?.team_abbrName ?? p.team_abbrName) || abbrFromName(teamName);
-  const teamInfo = abbr && TEAMS[abbr] ? getTeam(abbr) : null;
-  const accent = visibleAccent(parseHex(teamInfo?.color) || FALLBACK_ACCENT);
-
-  const [fonts, logo, photo] = await Promise.all([
-    loadFonts(),
-    teamInfo ? loadLogoDataUri(teamInfo.logoUrl).catch(() => null) : Promise.resolve(null),
-    loadPortrait(p.portraitId),
-  ]);
-  const medallion = await renderMedallion(photo, toHex(accent), p.player_fullName, fonts, PORTRAIT_FRAMING);
-
-  const dev = devTrait(p.player_devTrait);
-  const jersey = p.player_jerseyNum != null && p.player_jerseyNum !== '' ? `#${p.player_jerseyNum}` : null;
+  // Some rows carry only the abbreviation; the look is keyed by name.
+  const abbr = normalizeAbbr(team?.team_abbrName ?? p.team_abbrName);
+  const teamName = team?.team_name || p.team_name || TEAMS[abbr]?.name || '';
+  const [look, photo] = await Promise.all([teamLook(teamName), loadPortrait(p.portraitId)]);
   const yrs = p.player_yrsPro != null ? Number(p.player_yrsPro) : null;
-  const height = heightText(p.player_height);
-
   const body =
-    view === 'ratings' ? ratingsBody(p)
+    view === 'ratings' ? ratingsBody(p, look)
       : view === 'weekly' ? weeklyBody(data.weekly)
         : view === 'season' ? seasonBody(data.season)
-          : overviewBody(p);
-
-  const children = [
-    headerRow(
-      [
-        nameBlock(logo, String(p.player_fullName || 'Unknown')),
-        pillRow([
-          pill(p.player_position ?? '?'),
-          jersey ? div({ fontSize: 21, color: LABEL }, jersey) : null,
-          dev ? badge(dev.label, dev.color) : null,
-          !teamInfo && teamName === '' ? div({ fontSize: 21, color: LABEL }, 'Free Agent') : null,
-        ]),
-      ],
-      'Overall',
-      p.player_ovr != null ? String(p.player_ovr) : '—',
-      { dim: p.player_ovr == null }
-    ),
-    div({ marginTop: 34 }, [
-      statCell('Age', p.player_age != null ? String(p.player_age) : '—'),
-      statCell('Height', height ?? '—'),
-      statCell('Weight', p.player_weight ? String(p.player_weight) : '—', { unit: p.player_weight ? 'lbs' : null }),
-      statCell('Experience', yrs == null ? '—' : yrs === 0 ? 'Rookie' : ordinal(yrs + 1), { unit: yrs ? 'yr' : null }),
+          : overviewBody(p, look);
+  return renderWide([
+    hero(p, look, photo),
+    div({ background: PANEL, padding: `18px ${PAD}px` }, [
+      fact('Age', p.player_age ?? '—'),
+      fact('Height', heightText(p.player_height)),
+      fact('Weight', p.player_weight ? `${p.player_weight} lb` : '—'),
+      fact('Season', yrs == null ? '—' : yrs === 0 ? 'Rookie' : `Year ${yrs + 1}`),
     ]),
-    ...body,
-  ];
-
-  return renderHeroCard({ accent, medallion, children, fonts });
+    ...body.filter(Boolean),
+    div({ height: PAD }, []),
+  ]);
 }

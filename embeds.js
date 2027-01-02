@@ -803,7 +803,7 @@ export function scoresEmbed({ season, week, games, upcoming = [] }) {
 // ===== /compare, /team, /rivalry, /myteam ================================
 
 // Ratings worth comparing, by position group — reuses the /player mapping.
-function comparableRatings(a, b) {
+export function comparableRatings(a, b) {
   const groupA = positionGroup(a.player_position);
   const groupB = positionGroup(b.player_position);
   // Same position group -> that group's keys. Mixed -> shared athletic core.

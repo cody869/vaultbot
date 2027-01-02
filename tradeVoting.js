@@ -7,6 +7,7 @@
 
 import {
   ActionRowBuilder,
+  AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
   MessageFlags,
@@ -26,6 +27,7 @@ import {
   pollCached,
 } from "./vault.js";
 import { isRateLimited } from "./base44Pacer.js";
+import { renderTradeCard } from "./tradeCard.js";
 
 const VAULT_URL = process.env.VAULT_PUBLIC_URL || "https://xcfl-companion.com";
 
@@ -526,6 +528,47 @@ export function approvalMessage(trade, players = new Map(), { owners = [] } = {}
   return { content, embeds: [], components: [] };
 }
 
+// What each team receives: whatever the OTHER side sent.
+export function tradeSides(trade, players = new Map()) {
+  const side = (team, names, picks) => ({
+    team,
+    players: (names ?? []).map((name) => ({ name, player: lookupPlayerForTrade(players, name, team) })),
+    picks: picks ?? [],
+  });
+  return [
+    side(trade.team1 ?? "Team 1", trade.team2_players, trade.team2_picks),
+    side(trade.team2 ?? "Team 2", trade.team1_players, trade.team1_picks),
+  ];
+}
+
+// The approval as a graphic, with the owner tags and link as text. Falls back
+// to the full text post if the picture can't be drawn.
+export async function approvalPost(trade, players, { owners = [] } = {}, draw = renderTradeCard) {
+  const sides = tradeSides(trade, players);
+  let timer;
+  try {
+    const png = await Promise.race([
+      draw(trade, sides),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("timed out")), 20_000); }),
+    ]);
+    const tags = owners.filter((o) => o?.discordId).map((o) => `<@${o.discordId}>`);
+    const alt = sides
+      .map((s) => `${s.team} receives ${[...s.players.map((p) => p.name), ...s.picks].join(", ") || "nothing"}`)
+      .join(". ");
+    return {
+      content: [tags.join(" "), `-# [View in XCFL Vault](<${VAULT_URL}/trade-committee>)`].filter(Boolean).join("\n"),
+      embeds: [],
+      components: [],
+      files: [new AttachmentBuilder(png, { name: "trade-approved.png", description: alt.slice(0, 1000) })],
+    };
+  } catch (err) {
+    console.error(`[TRADE VOTE] trade graphic failed, posting text: ${err.message}`);
+    return approvalMessage(trade, players, { owners });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // Post the approval announcement, once per trade.
 export async function announceApproval(client, trade) {
   if (announced.has(trade.id)) return null;
@@ -573,7 +616,7 @@ export async function announceApproval(client, trade) {
   try {
     const players = await playersForTrade(trade);
     const owners = await tradeOwners(trade);
-    const payload = approvalMessage(trade, players, { owners });
+    const payload = await approvalPost(trade, players, { owners });
     // Ping only the two owners — nothing broader.
     const msg = await channel.send({
       ...payload,

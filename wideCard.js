@@ -1,0 +1,169 @@
+// wideCard.js — the look shared by the player, trade, compare and team cards.
+//
+// It follows the Vault site (staging/charcoal.css in xcfl-vault-beta):
+// charcoal, warm white, Archivo at its widest and heaviest for names and big
+// numbers, Instrument Sans for everything else, square corners. Solid team
+// colour carries each card. Laid out 800 px wide and rasterized at 2x.
+
+import fs from 'fs';
+import { fileURLToPath } from 'url';
+import satori from 'satori';
+import { Resvg } from '@resvg/resvg-js';
+import { loadLogoDataUri } from './cardKit.js';
+import { TEAMS, getTeam } from './teamLogos.js';
+import { abbrFromName } from './emoji.js';
+import { div, parseHex, toHex, visibleAccent, initialsOf } from './heroCard.js';
+
+export { div };
+export const WIDE = 800;
+export const PAD = 24;
+export const INNER = WIDE - PAD * 2;
+export const BG = '#111113';
+export const PANEL = '#1B1B1E';
+export const INK = '#F3F2EC';
+export const QUIET = '#A6A29B';
+export const DIM = '#77746F';
+export const LINE = '1px solid #2F2E33';
+export const TRACK = '#2A2A2E';
+
+const here = (path) => fileURLToPath(new URL(path, import.meta.url));
+export const SHIELD = here('./logos/XCFL.png');
+
+let fonts = null;
+const loadFonts = () => (fonts ??= [
+  { name: 'Wide', data: fs.readFileSync(here('./fonts/Archivo-Wide-Black.ttf')), weight: 900, style: 'normal' },
+  { name: 'Sans', data: fs.readFileSync(here('./fonts/InstrumentSans-SemiBold.ttf')), weight: 600, style: 'normal' },
+]);
+
+// --- words and numbers -----------------------------------------------------
+
+/** Name or number in the heavy wide face. */
+export const wide = (text, size, style = {}) =>
+  div({ fontFamily: 'Wide', fontSize: size, letterSpacing: -size * 0.03, lineHeight: 1, whiteSpace: 'nowrap', ...style }, String(text));
+
+// Letter widths of Archivo-Wide-Black.ttf, in hundredths of the font size, for
+// characters 32-126. Accented letters are close to the widest plain ones.
+const WIDTHS = [
+  29,39,60,77,75,117,106,32,39,39,43,75,38,42,38,31,81,73,81,81,82,81,82,76,83,82,37,38,75,75,75,74,124,95,93,94,93,86,81,101,101,40,76,99,79,118,101,101,86,101,94,88,88,99,94,123,96,97,88,39,31,39,75,68,36,81,80,81,80,81,53,80,79,34,34,77,34,120,79,81,80,80,52,75,55,79,75,117,83,75,68,39,29,39,75,
+];
+
+/** Largest size, up to `max`, at which the text fits `width` in the wide face. */
+export function fitWide(text, width, max) {
+  const ems = [...String(text)].reduce((n, c) => n + (WIDTHS[c.codePointAt(0) - 32] ?? 95) / 100 - 0.03, 0);
+  return Math.min(max, Math.floor((width / Math.max(0.5, ems)) * 10) / 10);
+}
+
+export const quiet = (text, style = {}) => div({ fontSize: 15, color: QUIET, ...style }, String(text));
+
+/** One line of text that ends in an ellipsis instead of wrapping. */
+export const oneLine = (text, width, style = {}) =>
+  ({ type: 'div', props: { style: { display: 'block', width, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', ...style }, children: String(text) } });
+
+/** Section title. */
+export const heading = (text, style = {}) => wide(String(text).toUpperCase(), 15, { marginBottom: 12, letterSpacing: -0.2, ...style });
+
+/** A number over its name. */
+export const fact = (title, value, style = {}) => div({ flexDirection: 'column', flex: 1, ...style }, [
+  wide(value, 21), quiet(title, { fontSize: 14, marginTop: 7 }),
+]);
+
+// --- teams -----------------------------------------------------------------
+
+const luminance = ([r, g, b]) => (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+
+/**
+ * Colours and logo for a team name. `field` is the team's own colour for big
+ * areas, `on` the text colour that reads on it, `bright` the version that
+ * reads as a bar or line on charcoal. Unknown teams are grey with no logo.
+ */
+export async function teamLook(teamName) {
+  const abbr = abbrFromName(teamName);
+  const info = abbr && TEAMS[abbr] ? getTeam(abbr) : null;
+  const rgb = visibleAccent(parseHex(info?.color) || parseHex('#4A4A52'), 0.2);
+  const light = luminance(rgb) > 0.6;
+  return {
+    name: teamName || 'Free Agent',
+    nick: info?.name ?? (teamName || 'Free Agent'),
+    field: toHex(rgb),
+    on: light ? BG : '#FFFFFF',
+    ghost: light ? 'rgba(0,0,0,0.13)' : 'rgba(255,255,255,0.13)',
+    bright: toHex(visibleAccent(rgb, 0.5)),
+    logo: info ? await loadLogoDataUri(info.logoUrl).catch(() => null) : null,
+  };
+}
+
+// --- players ---------------------------------------------------------------
+
+// Same portrait sources as the app's PlayerPortrait.jsx: M27 face-cropped
+// first, then the M26 image.
+const PORTRAITS = [
+  (id) => `https://ratings-images-prod.pulse.ea.com/madden-nfl-27/portraits/${id}.png?im=FaceCrop,padding=0.7;Resize=(640)&q=80`,
+  (id) => `https://ratings-images-prod.pulse.ea.com/madden-nfl-26/portraits/${id}.png`,
+];
+
+/** EA portrait for a portraitId as a PNG data URI, or null. */
+export async function loadPortrait(portraitId) {
+  if (!portraitId) return null;
+  for (const url of PORTRAITS) {
+    try {
+      return await loadLogoDataUri(url(String(portraitId).trim()));
+    } catch {
+      /* try the next source */
+    }
+  }
+  return null;
+}
+
+/** Portraits for several players, in order. A missing one is null (drawn as initials). */
+export const loadFaces = (players) => Promise.all(players.map((p) => loadPortrait(p?.portraitId)));
+
+const DEV = { 3: ['X-Factor', '#FF7A70'], 2: ['Superstar', '#C79BFF'], 1: ['Star', '#F2C94C'] };
+/** { label, color } for a dev trait given as a number or a word; null for a normal player. */
+export function devTrait(raw) {
+  const t = String(raw ?? '').toLowerCase().trim();
+  const level = t === '3' || /x-?factor/.test(t) ? 3 : t === '2' || t.includes('superstar') ? 2 : t === '1' || t === 'star' ? 1 : 0;
+  return level ? { label: DEV[level][0], color: DEV[level][1] } : null;
+}
+
+export function devText(raw, size = 14, style = {}) {
+  const d = devTrait(raw);
+  return d ? div({ fontSize: size, color: d.color, ...style }, d.label) : null;
+}
+
+/** Dev trait as a charcoal tag, for use on team colour. */
+export function devTag(raw) {
+  const d = devTrait(raw);
+  return d ? div({ background: BG, color: d.color, fontSize: 15, padding: '5px 11px' }, d.label) : null;
+}
+
+export const img = (src, width, height = width, style = {}) =>
+  ({ type: 'img', props: { src, width, height, style: { objectFit: 'contain', ...style } } });
+
+/** Cut-out photo standing on the bottom edge, or initials when there is none. */
+export function cutout(photo, name, size, look) {
+  return div({ width: size, height: size, flexShrink: 0, alignItems: photo ? 'flex-end' : 'center', justifyContent: 'center' },
+    photo ? [img(photo, size)] : [wide(initialsOf(name), size * 0.3, { color: look.on, opacity: 0.55 })]);
+}
+
+/** Small square photo on the team colour, for lists. */
+export const tile = (photo, name, size, look) =>
+  div({ width: size, height: size, background: look.field, overflow: 'hidden', flexShrink: 0 }, [cutout(photo, name, size, look)]);
+
+/** Rating with its bar. */
+export function meter(title, value, width, color) {
+  const pct = Math.max(3, Math.min(100, ((Number(value) - 30) / 69) * 100));
+  return div({ width, alignItems: 'center', height: 31 }, [
+    div({ width: 108, fontSize: 15, color: QUIET }, title),
+    div({ flex: 1, height: 6, background: TRACK }, [div({ width: `${pct}%`, height: 6, background: color }, [])]),
+    div({ width: 38, justifyContent: 'flex-end', fontSize: 18, color: INK }, String(value)),
+  ]);
+}
+
+// --- render ----------------------------------------------------------------
+
+/** Renders the children on charcoal. The height follows the content. */
+export async function renderWide(children) {
+  const tree = div({ width: WIDE, background: BG, flexDirection: 'column', fontFamily: 'Sans', color: INK }, children);
+  const svg = await satori(tree, { width: WIDE, fonts: loadFonts() });
+  return new Resvg(svg, { fitTo: { mode: 'width', value: WIDE * 2 } }).render().asPng();
+}

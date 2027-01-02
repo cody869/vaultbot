@@ -336,6 +336,8 @@ export async function getStandings(seasonNumber) {
         ties: s.total_ties ?? 0,
         seed: s.seed ?? null,
         points_for: s.off_pts_per_game ?? 0,
+        points_against: s.def_pts_per_game ?? null,
+        to_diff: s.to_diff ?? null,
       };
     })
     .sort(
@@ -1051,6 +1053,23 @@ function teamMatches(candidate, query) {
   return nick === q || c.includes(q) || q.includes(nick);
 }
 
+// A team's latest finished games this season, newest first, from its own side.
+export function recentResults(games, teamName, limit = 5) {
+  const mine = games.filter((g) => teamMatches(g.homeTeam, teamName) || teamMatches(g.awayTeam, teamName));
+  const season = Math.max(...mine.map((g) => g.season_number ?? 0));
+  return mine
+    .filter((g) => g.season_number === season && isPlayedGame(g))
+    .sort((a, b) => (b.week ?? 0) - (a.week ?? 0))
+    .slice(0, limit)
+    .map((g) => {
+      const home = teamMatches(g.homeTeam, teamName);
+      const us = (home ? g.user1_score : g.user2_score) ?? 0;
+      const them = (home ? g.user2_score : g.user1_score) ?? 0;
+      const opponent = String((home ? g.awayTeam : g.homeTeam) ?? "").split(/\s+/).pop();
+      return { week: g.week, home, opponent, us, them, result: us > them ? "W" : us < them ? "L" : "T" };
+    });
+}
+
 // Everything the /team card needs, assembled in one pass.
 export async function getTeamOverview(teamQuery) {
   const cycle = await getCurrentCycle();
@@ -1138,6 +1157,23 @@ export async function getTeamOverview(teamQuery) {
     /* record is optional */
   }
 
+  // Last five results, newest first.
+  let recent = [];
+  try {
+    recent = recentResults(await list("Game"), resolvedName);
+  } catch {
+    /* optional */
+  }
+
+  // Latest published power ranking.
+  let power = null;
+  try {
+    const row = (await getPowerRankings()).rows.find((r) => teamMatches(r.team_name, resolvedName));
+    if (row) power = { rank: row.rank };
+  } catch {
+    /* optional */
+  }
+
   // Trade block entries for this team.
   let block = [];
   try {
@@ -1166,6 +1202,8 @@ export async function getTeamOverview(teamQuery) {
     owner,
     record,
     roster: enriched,
+    recent,
+    power,
     block,
     cap,
     cycle,
