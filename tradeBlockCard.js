@@ -1,23 +1,21 @@
-// tradeBlockCard.js — the trade block graphics.
+// tradeBlockCard.js — the poster tradeBlockWatcher.js posts when a star is
+// listed. (/tradeblock answers with the text list, tradeBlockEmbed.)
 //
 //   renderTradeBlockPoster  one team's block, its best (or newest) player up front
-//   renderTradeBlockBoard   the whole league's top names
-//   posterButtons, boardButtons   one button per pictured player, opening their Vault page
+//   posterButtons           one button per pictured player, opening their Vault page
 //
 // `entries` are getTradeBlock() rows from vault.js.
 
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 import { splitName } from './playerCard.js';
 import { playerUrl } from './embeds.js';
-import { abbrFromName, teamEmojiByName } from './emoji.js';
 import {
-  div, WIDE, PAD, INNER, QUIET, SHIELD, teamLook, loadFaces, tile, devTag, devText, img, oneLine, wide, fitWide, quiet, heading,
+  div, WIDE, PAD, INNER, QUIET, teamLook, loadFaces, tile, devTag, devText, img, oneLine, wide, fitWide, quiet, heading,
 } from './wideCard.js';
-import { renderStage, wallScene, wallFront, standIn, playerFoil, teamFoil, frame, shards, SILVER, RAISED, SHADED, GLASS } from './stage.js';
-import { loadLogoDataUri } from './cardKit.js';
+import { renderStage, wallScene, wallFront, standIn, playerFoil, teamFoil, RAISED, SHADED, GLASS } from './stage.js';
 
 const COL = (INNER - 20) / 2, ROW = 74;
-const ALSO = 12, BOARD = 16; // as many as their buttons fit: Discord allows five rows
+const ALSO = 12; // as many as their buttons fit: Discord allows five rows
 const isPick = (e) => e.entry_type === 'pick';
 const key = (e) => `${e.player_fullName}|${e.team_name}`.toLowerCase();
 
@@ -34,12 +32,12 @@ export function blockPlayers(entries) {
 
 const facts = (e) => [e.player_position, e.player_age != null ? `age ${e.player_age}` : null].filter(Boolean).join(', ');
 
-const playerRow = (e, photo, look, team = null) => div({ ...GLASS, borderLeft: `4px solid ${playerFoil(e.player_devTrait).bar}`, alignItems: 'center', height: ROW, width: COL, marginBottom: 10 }, [
+const playerRow = (e, photo, look) => div({ ...GLASS, borderLeft: `4px solid ${playerFoil(e.player_devTrait).bar}`, alignItems: 'center', height: ROW, width: COL, marginBottom: 10 }, [
   tile(photo, e.player_fullName, ROW - 1, look),
   div({ flexDirection: 'column', flex: 1, marginLeft: 13 }, [
     oneLine(e.player_fullName, COL - ROW - 13 - 66, { fontSize: 18 }),
     div({ marginTop: 4 }, [
-      quiet([team, facts(e)].filter(Boolean).join('  ·  '), { fontSize: 14 }),
+      quiet(facts(e), { fontSize: 14 }),
       devText(e.player_devTrait, 14, { marginLeft: 10 }),
     ].filter(Boolean)),
   ]),
@@ -57,12 +55,10 @@ function lineup(entries, star = null) {
 }
 
 // The position tells the Vault which player is meant when two share a name.
-const button = (e, emoji = null) => {
+const button = (e) => {
   const name = e.player_fullName.length > 70 ? `${e.player_fullName.slice(0, 69)}…` : e.player_fullName;
-  const b = new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel([name, e.player_ovr].filter((v) => v != null).join(' · '))
+  return new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel([name, e.player_ovr].filter((v) => v != null).join(' · '))
     .setURL(`${playerUrl(e.player_fullName)}${e.player_position ? `?pos=${encodeURIComponent(e.player_position)}` : ''}`);
-  const custom = /^<(a?):(\w+):(\d+)>$/.exec(emoji ?? '');
-  return custom ? b.setEmoji({ animated: custom[1] === 'a', name: custom[2], id: custom[3] }) : b;
 };
 const rows = (buttons, size) => Array.from({ length: Math.ceil(buttons.length / size) }, (_, i) =>
   new ActionRowBuilder().addComponents(buttons.slice(i * size, (i + 1) * size)));
@@ -70,11 +66,8 @@ const rows = (buttons, size) => Array.from({ length: Math.ceil(buttons.length / 
 /** Buttons in the poster's order: the featured player, then the grid, two across when they fit. */
 export function posterButtons(entries, star = null) {
   const { lead, shown } = lineup(entries, star);
-  return lead ? [...rows([button(lead)], 1), ...rows(shown.map((e) => button(e)), shown.length > 8 ? 3 : 2)] : [];
+  return lead ? [...rows([button(lead)], 1), ...rows(shown.map(button), shown.length > 8 ? 3 : 2)] : [];
 }
-
-export const boardButtons = (entries) =>
-  rows(blockPlayers(entries).slice(0, BOARD).map((e) => button(e, teamEmojiByName(e.team_name))), 4);
 
 /** @param o { team, owner, entries, star } — `star` is the entry to feature (default: the best player) */
 export async function renderTradeBlockPoster({ team, owner = null, entries, star = null }) {
@@ -130,28 +123,3 @@ export async function renderTradeBlockPoster({ team, owner = null, entries, star
     figures: [lead ? standIn(photo, look, foil, { x: 318, y: H - PHOTO, size: PHOTO, side: -1 }) : null],
   });
 }
-
-export async function renderTradeBlockBoard(entries) {
-  const players = blockPlayers(entries), picks = entries.filter(isPick), shown = players.slice(0, BOARD);
-  const teams = new Set(entries.map((e) => e.team_name).filter(Boolean));
-  const names = [...new Set(shown.map((e) => e.team_name))];
-  const [faces, looks, shield] = await Promise.all([loadFaces(shown), Promise.all(names.map(teamLook)), loadLogoDataUri(SHIELD).catch(() => null)]);
-  const lookOf = Object.fromEntries(names.map((n, i) => [n, looks[i]]));
-  const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-  return renderStage([
-    div({ padding: `${PAD}px ${PAD}px 28px`, justifyContent: 'space-between', alignItems: 'center', width: WIDE }, [
-      div({ flexDirection: 'column' }, [
-        wide('ON THE BLOCK', 52, RAISED),
-        quiet(`${[players.length ? count(players.length, 'player') : null, picks.length ? count(picks.length, 'pick') : null].filter(Boolean).join(' and ')} from ${count(teams.size, 'team')}`, { fontSize: 18, marginTop: 11 }),
-      ]),
-      shield ? img(shield, 78, 72) : null,
-    ].filter(Boolean)),
-    div({ flexDirection: 'column', padding: `0 ${PAD}px ${PAD}px` }, [
-      grid(shown.map((e, i) => playerRow(e, faces[i], lookOf[e.team_name], abbrFromName(e.team_name) ?? e.team_name))),
-      players.length > shown.length ? quiet(`and ${players.length - shown.length} more on the Vault`, { marginTop: 4 }) : null,
-    ].filter(Boolean)),
-  ], { scene: night, front: frame([SILVER]) });
-}
-
-const night = (W, h) => `<defs><radialGradient id="sky" gradientUnits="userSpaceOnUse" cx="${W / 2}" cy="0" r="${W}"><stop offset="0" stop-color="#3A4766"/><stop offset=".5" stop-color="#181B26"/><stop offset="1" stop-color="#0B0C10"/></radialGradient></defs><rect width="${W}" height="${h}" fill="url(#sky)"/>
-  ${shards(0, W, 420, SILVER.ice, 0.55)}<defs><linearGradient id="down" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#12141C" stop-opacity=".45"/><stop offset="1" stop-color="#101218"/></linearGradient></defs><rect width="${W}" height="560" fill="url(#down)"/><rect y="559" width="${W}" height="${h - 559}" fill="#101218"/>`;

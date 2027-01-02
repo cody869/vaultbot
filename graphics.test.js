@@ -5,7 +5,7 @@ process.env.BASE44_APP_ID ??= "test";
 
 const { buildBracket, describeBracket } = await import("./playoffBracket.js");
 const { renderBracketCard } = await import("./bracketCard.js");
-const { renderTradeBlockPoster, renderTradeBlockBoard, blockPlayers, posterButtons, boardButtons } = await import("./tradeBlockCard.js");
+const { renderTradeBlockPoster, blockPlayers, posterButtons } = await import("./tradeBlockCard.js");
 const { dueListings, blockMessage } = await import("./tradeBlockWatcher.js");
 const { withoutRatings, gateOf } = await import("./draftProspects.js");
 const { renderProspectCard, prospectTree, photoUrl } = await import("./prospectCard.js");
@@ -88,13 +88,12 @@ test("only new stars are posted, once, after the owner is done adding", () => {
   assert.equal(dueListings([entry("Star One", 95, 30, { team_name: "Chicago Bears" })], [text], NOW).length, 1);
 });
 
-test("trade block graphics draw with players, picks only, and the whole league", async () => {
+test("trade block graphics draw with players and with picks only", async () => {
   const pick = { entry_type: "pick", pick_label: "Future R1", pick_notes: "", team_name: "Dallas Cowboys" };
   const many = Array.from({ length: 20 }, (_, i) => entry(`Player ${i}`, 99 - i, 10));
   assert.equal(blockPlayers([...many, many[0], pick]).length, 20);
   assert.ok(isImage(await renderTradeBlockPoster({ team: "Dallas Cowboys", entries: [...many, pick], star: many[3] })));
   assert.ok(isImage(await renderTradeBlockPoster({ team: "Dallas Cowboys", entries: [pick] })));
-  assert.ok(isImage(await renderTradeBlockBoard([...many, pick])));
 });
 
 test("every pictured player has a button to their own page, in the picture's order", () => {
@@ -105,11 +104,9 @@ test("every pictured player has a button to their own page, in the picture's ord
   assert.match(few[0][0][1], /\/players\/Player%203\?pos=WR$/);
   assert.deepEqual(few.slice(1).flat().map(([l]) => l), [0, 1, 2, 4, 5, 6, 7, 8].map((i) => `Player ${i} · ${99 - i}`));
   // Discord refuses a message with more than five rows, or five buttons in one.
-  for (const rows of [read(posterButtons(many)), read(boardButtons(many))]) {
-    assert.ok(rows.length <= 5 && rows.every((r) => r.length >= 1 && r.length <= 5));
-  }
+  const full = read(posterButtons(many));
+  assert.ok(full.length <= 5 && full.every((r) => r.length >= 1 && r.length <= 5));
   assert.equal(read(posterButtons(many)).flat().length, 13);
-  assert.equal(read(boardButtons(many)).flat().length, 16);
   const odd = read(posterButtons([entry("x".repeat(200), null, 10, { player_position: null })]))[0][0];
   assert.ok(odd[0].length <= 80 && !odd[1].includes("?pos"));
   assert.deepEqual(posterButtons([{ entry_type: "pick", pick_label: "Future R1", team_name: "Dallas Cowboys" }]), []);

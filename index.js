@@ -59,7 +59,6 @@ import {
   getMemberByDiscordId,
   getMemberByIdOrUsername,
   memberDisplayName,
-  getLeagueMembers,
   suggestMembers,
   playerTradeValue,
   warmPlayerCache,
@@ -79,7 +78,6 @@ import { renderCompareCard } from "./compareCard.js";
 import { renderTeamCard } from "./teamCard.js";
 import { getBracket, describeBracket } from "./playoffBracket.js";
 import { renderBracketCard } from "./bracketCard.js";
-import { renderTradeBlockPoster, renderTradeBlockBoard, blockPlayers, posterButtons, boardButtons } from "./tradeBlockCard.js";
 import { startTradeBlockWatcher } from "./tradeBlockWatcher.js";
 import {
   standingsEmbed,
@@ -921,25 +919,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
           break;
         }
         // tradeBlockEmbed returns a full message payload (markdown content).
-        const text = () => tradeBlockEmbed({ ...data, ownTeam });
-        if (!data.entries.length) {
-          await interaction.editReply(text());
-          break;
-        }
-        // A typed name can be a nickname, or match more than one team.
-        const named = [...new Set(data.entries.map((e) => e.team_name))];
-        const one = team && named.length === 1 ? named[0] : null;
-        const owner = one ? (await getLeagueMembers().catch(() => [])).find((m) => m.team_name === one) : null;
-        const reply = await cardReply(
-          () => (one
-            ? renderTradeBlockPoster({ team: one, owner: owner ? memberDisplayName(owner) : null, entries: data.entries })
-            : renderTradeBlockBoard(data.entries)),
-          "trade-block.jpg",
-          `${one ?? "League"} trade block: ${blockPlayers(data.entries).slice(0, 12).map((e) => `${e.player_fullName} (${e.player_position} ${e.player_ovr})`).join(", ")}`,
-          [["See the full trade block", routeUrl(ROUTES.tradeBlock)]],
-          text
-        );
-        await interaction.editReply({ ...reply, components: one ? posterButtons(data.entries) : boardButtons(data.entries) });
+        await interaction.editReply(tradeBlockEmbed({ ...data, ownTeam }));
         break;
       }
       case "trades": {
