@@ -7,9 +7,14 @@
  * Everything else it does (list personas, list leagues, pick one) is just two
  * API calls, so a terminal prompt covers it.
  *
- * Run this on your LAPTOP, not on Railway:
+ * Easiest is inside the running Railway container, which writes straight to
+ * the volume (only the login URL needs your own browser):
+ *     railway ssh
  *     node linkEA.js
- * then copy the resulting ea.json onto the Railway volume.
+ * The bot re-reads the file on every connect, so no restart is needed.
+ *
+ * Or run it on your laptop with EA_STORE_PATH=./ea.json and copy that file
+ * onto the Railway volume.
  *
  * Ported from snallabot-service (MIT License, Copyright (c) snallabot):
  * src/dashboard/routes.ts
@@ -208,7 +213,7 @@ async function main() {
 
   console.log(`\nLinked "${league.leagueName}" (id ${league.leagueId}).`);
   console.log(`Credentials written to ${STORE_PATH}\n`);
-  console.log("Next: copy that file to the Railway volume at the same path,");
+  console.log("If you ran this outside Railway, copy that file to the volume,");
   console.log("and set MADDEN_EXPORT_URL to your maddenWebhook endpoint.\n");
   console.log("Treat this file like a password — it is a live EA credential.\n");
 

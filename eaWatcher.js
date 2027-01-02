@@ -3,7 +3,7 @@
  *
  *  1. KEEP THE TOKENS ALIVE. This is not optional. The refresh chain dies
  *     after roughly ten days of no use, and reviving it means re-running
- *     scripts/linkEA.js from a browser. A cheap periodic call is the whole
+ *     linkEA.js from a browser. A cheap periodic call is the whole
  *     reason snallabot ships ea_refresher.ts.
  *
  *  2. Notice when the league actually changed (a game got played, the week
