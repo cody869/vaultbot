@@ -149,7 +149,7 @@ export async function prospectSvg(p, gate, side = 'front') {
   if (side === 'front') {
     const pairs = (fields) => fields.slice(0, 3).map((f) => [range(p, f, gate).join('–'), nameOf(f)[1] ?? nameOf(f)[0]]);
     const quick = ATHLETIC.filter((f) => physical.includes(f));
-    return sheet(c, `${stadium(c)}<ellipse cx="375" cy="560" rx="400" ry="430" fill="url(#shade)"/>${photo ? `<image href="${photo}" x="5" y="76" width="740" height="740"/>` : badgeLogo(c, 145, 260, 460, 430)}
+    return sheet(c, `${stadium(c)}<ellipse cx="375" cy="560" rx="400" ry="430" fill="url(#shade)"/>${photo ? `<image href="${photo}" x="5" y="76" width="740" height="740"/>` : `<g filter="url(#edge)">${badgeLogo(c, 145, 260, 460, 430)}</g>`}
       <rect width="750" height="1050" fill="url(#sky)"/><rect width="750" height="1050" fill="url(#floor)"/>${wedge(c, 0.92)}${corner(c, 42, pos, p.college_year || season)}${p.college_year ? text(season, 690, 236, 30, small(700, '#FFFFFF', 'end')) : ''}
       ${key.length && quick.length ? panel(c, pairs(key), (x) => x) + panel(c, pairs(quick), (x) => 750 - x) : ''}${plaque(c)}${tab(c)}`);
   }
