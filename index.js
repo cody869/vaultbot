@@ -13,6 +13,7 @@ import { startScheduleWatcher } from "./scheduleWatcher.js";
 import { startScheduleBoard } from "./scheduleBoard.js";
 import { startStreamWatcher } from "./streamWatcher.js";
 import { startLiveScoreWatcher } from "./liveScoreWatcher.js";
+import { startShotWatcher } from "./shotWatcher.js";
 import { startSuspensionWatcher } from "./suspensionWatcher.js";
 import { startAbilityWatcher } from "./playerAbilityWatcher.js";
 import { startVegasWatcher } from "./vegasWatcher.js";
@@ -176,6 +177,8 @@ client.once(Events.ClientReady, async (c) => {
   // while the game broadcast host panel has live scores on (heartbeat).
   // Off air a tick is one cached read. Needs ANTHROPIC_API_KEY.
   setTimeout(() => startLiveScoreWatcher(), 24_000);
+  // Looks for player close-ups on finished streams. Off until a commissioner turns it on in the Vault.
+  startShotWatcher();
   // Posts approved 70/30 Rule suspensions to SUSPENSIONS_CHANNEL_ID once each,
   // tagging the affected owner. No-ops if that env var is unset.
   setTimeout(() => startSuspensionWatcher(c), 15_000);

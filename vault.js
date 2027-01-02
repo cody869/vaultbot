@@ -121,6 +121,18 @@ export async function getRecapArt(player) {
   }
 }
 
+/** The stream finder's side of the Vault. op: next | save | done. */
+export async function playerShots(op, data) {
+  const send = () => fetch(`${SERVER}/api/apps/${APP_ID}/player-shots/${op}`, {
+    method: "POST", headers: authHeaders(), body: JSON.stringify(data), signal: AbortSignal.timeout(30_000),
+  });
+  let res = await send();
+  if (res.status === 401) { await botLogin(); res = await send(); }
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(body?.error ?? `HTTP ${res.status}`);
+  return body;
+}
+
 // --- helpers -------------------------------------------------------------
 
 // Generic short-TTL memoizer for a watcher's own periodic "scan the whole
