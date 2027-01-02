@@ -385,7 +385,7 @@ export const ALL_RATINGS = [
 
 // Detailed blocking ratings. Every Player row carries them, but they only
 // mean something for linemen, so they're added for OL only (see
-// fullRatings) rather than to ALL_RATINGS, which would pad every card.
+// POSITION_RATINGS) rather than to ALL_RATINGS, which would pad every card.
 export const BLOCK_DETAIL_RATINGS = [
   ["PB Power", "passBlockPwr"], ["PB Finesse", "passBlockFin"],
   ["RB Power", "runBlockPwr"], ["RB Finesse", "runBlockFin"],
@@ -427,7 +427,7 @@ export function positionGroup(posRaw) {
   return null;
 }
 
-// Ratings to show on the Overview tab: position-relevant only, and only the
+// Ratings to show on the text card: position-relevant only, and only the
 // ones this player actually has. Falls back to the first 14 present.
 export function relevantRatings(p) {
   const group = positionGroup(p.player_position);
@@ -439,43 +439,6 @@ export function relevantRatings(p) {
     if (picked.length) return picked;
   }
   return ALL_RATINGS.filter(([, k]) => p[k] != null).slice(0, 14);
-}
-
-// Blocking ratings in pairs for the two-column grid: pass blocking (left)
-// beside run blocking (right).
-//   Pass Block | Run Block, PB Power | RB Power, PB Finesse | RB Finesse,
-//   Impact Block | Lead Block
-const BLOCK_ORDER = [
-  "passBlock", "runBlock", "passBlockPwr", "runBlockPwr",
-  "passBlockFin", "runBlockFin", "impactBlock", "leadBlock",
-];
-const BLOCK_KEYS = new Set(BLOCK_ORDER);
-const blockGroup = () => BLOCK_ORDER.map((k) => [RATING_LABELS[k], k]);
-
-// Ratings for the Full Ratings view, by position group:
-//   OL      the blocking group leads the card, then everything else
-//   TE      everything else; blocking moves to its own section (blockingRatings)
-//   HB/FB   ALL_RATINGS with Lead Block added after Run Block
-//   others  ALL_RATINGS unchanged
-export function fullRatings(p) {
-  const group = positionGroup(p.player_position);
-  let list = ALL_RATINGS;
-  if (group === "OL") {
-    list = [...blockGroup(), ...ALL_RATINGS.filter(([, k]) => !BLOCK_KEYS.has(k))];
-  } else if (group === "TE") {
-    list = ALL_RATINGS.filter(([, k]) => !BLOCK_KEYS.has(k));
-  } else if (group === "RB") {
-    const i = list.findIndex(([, k]) => k === "runBlock");
-    list = [...list.slice(0, i + 1), ["Lead Block", "leadBlock"], ...list.slice(i + 1)];
-  }
-  return list.filter(([, k]) => p[k] != null);
-}
-
-// The separate Blocking section on the Full Ratings view — TE only (OL
-// already has the group at the top of Full Ratings). Empty for others.
-export function blockingRatings(p) {
-  if (positionGroup(p.player_position) !== "TE") return [];
-  return blockGroup().filter(([, k]) => p[k] != null);
 }
 
 // Render [label, key] pairs two per line, block-quoted.
@@ -491,29 +454,7 @@ function ratingLines(p, pairs) {
   return out;
 }
 
-const VIEW_LABELS = {
-  overview: "Overview",
-  ratings: "Full Ratings",
-  weekly: "Weekly Stats",
-  season: "Season Stats",
-};
-
-// The Overview / Full Ratings / Weekly / Season picker under the card.
-export function playerViewRow(playerId, view) {
-  const menu = new StringSelectMenuBuilder()
-    .setCustomId(`player_view:${playerId}`)
-    .setPlaceholder(VIEW_LABELS[view] ?? "Overview")
-    .addOptions(
-      Object.entries(VIEW_LABELS).map(([value, label]) => ({
-        label,
-        value,
-        default: value === view,
-      }))
-    );
-  return new ActionRowBuilder().addComponents(menu);
-}
-
-// Turns the player card over. Only the two sides of the card have it.
+// Turns the player card over.
 export function playerFlipRow(playerId, view) {
   const back = view === "back";
   return new ActionRowBuilder().addComponents(
@@ -560,146 +501,34 @@ function playerHeader(p, teamName) {
   return out;
 }
 
-// One stat line from a WeeklyStats row — only the categories with activity.
-export function weeklyStatLine(w) {
-  const parts = [];
-  if (w.pass_att || w.pass_yds || w.pass_tds) {
-    parts.push(
-      `${w.pass_comp ?? 0}/${w.pass_att ?? 0}, ${w.pass_yds ?? 0} yds, ${w.pass_tds ?? 0} TD, ${w.pass_ints ?? 0} INT`
-    );
-  }
-  if (w.rush_att || w.rush_yds || w.rush_tds) {
-    parts.push(`${w.rush_att ?? 0} car, ${w.rush_yds ?? 0} yds, ${w.rush_tds ?? 0} TD`);
-  }
-  if (w.rec_catches || w.rec_yds || w.rec_tds) {
-    parts.push(`${w.rec_catches ?? 0} rec, ${w.rec_yds ?? 0} yds, ${w.rec_tds ?? 0} TD`);
-  }
-  if (w.def_total_tackles || w.def_sacks || w.def_ints) {
-    parts.push(
-      `${w.def_total_tackles ?? 0} tkl, ${w.def_sacks ?? 0} sk, ${w.def_ints ?? 0} INT`
-    );
-  }
-  return parts.join(" • ");
-}
-
-// Season-total lines for one merged season row:
-// { season, gamesPlayed, passing?, rushing?, receiving?, defense? }
-export function seasonStatLines(row) {
-  const parts = [];
-  const pass = row.passing;
-  const rush = row.rushing;
-  const rec = row.receiving;
-  const def = row.defense;
-  if (pass) {
-    parts.push(
-      `Pass: ${pass.passTotalComp ?? 0}/${pass.passTotalAtt ?? 0}, ${pass.passTotalYds ?? 0} yds, ${pass.passTotalTDs ?? 0} TD, ${pass.passTotalInts ?? 0} INT`
-    );
-  }
-  if (rush) {
-    parts.push(
-      `Rush: ${rush.rushTotalAtt ?? 0} car, ${rush.rushTotalYds ?? 0} yds, ${rush.rushTotalTDs ?? 0} TD`
-    );
-  }
-  if (rec) {
-    parts.push(
-      `Rec: ${rec.recTotalCatches ?? 0} rec, ${rec.recTotalYds ?? 0} yds, ${rec.recTotalTDs ?? 0} TD`
-    );
-  }
-  if (def) {
-    parts.push(
-      `Def: ${def.defTotalTackles ?? 0} tkl, ${def.defTotalSacks ?? 0} sk, ${def.defTotalInts ?? 0} INT`
-    );
-  }
-  return parts;
-}
-
-// Build the /player message for a given view.
-//   view  — "overview" | "ratings" | "weekly" | "season"
-//   data  — { weekly, season } as needed by the weekly/season views
-// Returns a message payload; pass it straight to editReply/update.
-export function playerEmbed(p, team = null, view = "overview", data = {}) {
+// The /player card as text, for when the picture can't be drawn.
+export function playerEmbed(p, team = null) {
   const teamName = team?.team_name ?? p.team_name ?? "";
   const profileUrl = playerUrl(p.player_fullName);
   const out = playerHeader(p, teamName);
 
-  if (view === "overview") {
-    const cl = p.player_contractLength;
-    const yl = p.player_contractYrsLeft;
-    const lengthStr =
-      cl != null && yl != null ? `${yl}/${cl} yrs` : cl != null ? `${cl} yrs` : "—";
-    out.push("");
-    out.push("**Contract**");
-    out.push(`> **Length**: ${lengthStr} | **Salary**: ${fmtMoney(p.player_contractSalary)}`);
-    out.push(`> **Cap Hit**: ${fmtMoney(p.player_capHit)} | **Bonus**: ${fmtMoney(p.player_contractBonus)}`);
-    out.push(`> **Savings**: ${fmtMoney(p.player_capSavings)} | **Penalty**: ${fmtMoney(p.player_capPenalty)}`);
+  const cl = p.player_contractLength;
+  const yl = p.player_contractYrsLeft;
+  const lengthStr =
+    cl != null && yl != null ? `${yl}/${cl} yrs` : cl != null ? `${cl} yrs` : "—";
+  out.push("");
+  out.push("**Contract**");
+  out.push(`> **Length**: ${lengthStr} | **Salary**: ${fmtMoney(p.player_contractSalary)}`);
+  out.push(`> **Cap Hit**: ${fmtMoney(p.player_capHit)} | **Bonus**: ${fmtMoney(p.player_contractBonus)}`);
+  out.push(`> **Savings**: ${fmtMoney(p.player_capSavings)} | **Penalty**: ${fmtMoney(p.player_capPenalty)}`);
 
-    const pairs = relevantRatings(p);
-    if (pairs.length) {
+  const pairs = relevantRatings(p);
+  if (pairs.length) {
+    out.push("");
+    out.push("**Key Ratings**");
+    out.push(...ratingLines(p, pairs));
+  }
+
+  if (Array.isArray(p.abilities) && p.abilities.length) {
+    const names = p.abilities.map((a) => a.title).filter(Boolean).join(", ");
+    if (names) {
       out.push("");
-      out.push("**Key Ratings**");
-      out.push(...ratingLines(p, pairs));
-    }
-
-    if (Array.isArray(p.abilities) && p.abilities.length) {
-      const names = p.abilities.map((a) => a.title).filter(Boolean).join(", ");
-      if (names) {
-        out.push("");
-        out.push(`**Abilities:** ${names}`);
-      }
-    }
-  }
-
-  if (view === "ratings") {
-    const pairs = fullRatings(p);
-    out.push("");
-    out.push("**Full Ratings**");
-    if (pairs.length) out.push(...ratingLines(p, pairs));
-    else out.push("> No ratings on file.");
-    const blocking = blockingRatings(p);
-    if (blocking.length) {
-      out.push("");
-      out.push("**Blocking**");
-      out.push(...ratingLines(p, blocking));
-    }
-  }
-
-  if (view === "weekly") {
-    const { season = null, weeks: allWeeks = [] } = data.weekly ?? {};
-    // Newest weeks first; cap so we stay under Discord's 2000-char limit.
-    const weeks = allWeeks.slice(0, 12);
-    out.push("");
-    out.push(`**Weekly Stats${season != null ? ` — Season ${season}` : ""}**`);
-    if (!weeks.length) {
-      out.push("> No weekly stats on file for this player.");
-    } else {
-      let any = false;
-      for (const w of weeks) {
-        const line = weeklyStatLine(w);
-        if (!line) continue;
-        any = true;
-        out.push(`> **Wk ${w.week_index ?? "?"}** — ${line}`);
-      }
-      if (!any) out.push("> No recorded stats in these weeks.");
-    }
-  }
-
-  if (view === "season") {
-    // getPlayerSeasonStats returns rows sorted newest season first.
-    const rows = Array.isArray(data.season) ? data.season : [];
-    out.push("");
-    out.push("**Season Stats**");
-    if (!rows.length) {
-      out.push("> No season stats on file for this player.");
-    } else {
-      let any = false;
-      for (const row of rows.slice(0, 8)) {
-        const parts = seasonStatLines(row);
-        if (!parts.length) continue;
-        any = true;
-        const gp = row.gamesPlayed ? ` (${row.gamesPlayed} GP)` : "";
-        out.push(`> **Season ${row.season}**${gp} — ${parts.join(" • ")}`);
-      }
-      if (!any) out.push("> No recorded stats in these seasons.");
+      out.push(`**Abilities:** ${names}`);
     }
   }
 
@@ -713,7 +542,7 @@ export function playerEmbed(p, team = null, view = "overview", data = {}) {
   return {
     content,
     embeds: [],
-    components: [playerViewRow(p.id, view)],
+    components: [],
   };
 }
 

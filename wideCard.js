@@ -20,7 +20,6 @@ export const INNER = WIDE - PAD * 2;
 export const BG = '#111113';
 export const INK = '#F3F2EC';
 export const QUIET = '#A6A29B';
-export const LINE = '1px solid #2F2E33';
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 export const SHIELD = here('./logos/XCFL.png');
@@ -150,14 +149,6 @@ export function devTrait(raw) {
   return level ? { label: DEV[level][0], color: DEV[level][1] } : null;
 }
 
-const TAG = { 'X-Factor': ['#F0564A', '#8E1510', '#FFFFFF'], Superstar: ['#FFDF7E', '#D0921A', BG], Star: ['#F4F7FA', '#98A3B2', BG] };
-/** Dev trait as a lit tag, for use on team colour. */
-export function devTag(raw) {
-  const d = devTrait(raw);
-  if (!d) return null;
-  const [a, b, color] = TAG[d.label];
-  return div({ fontSize: 15, color, padding: '6px 12px', background: `linear-gradient(135deg,${a},${b})`, borderTop: '1px solid rgba(255,255,255,0.65)', boxShadow: `0 0 16px ${a}99` }, d.label);
-}
 
 export const img = (src, width, height = width, style = {}) =>
   ({ type: 'img', props: { src, width, height, style: { objectFit: 'contain', ...style } } });
@@ -176,13 +167,3 @@ export const tile = (photo, name, size, look) =>
 export const bar = (pct, height, color, style = {}) => div({ flex: 1, height, background: 'rgba(0,0,0,0.5)', borderBottom: '1px solid rgba(255,255,255,0.13)', ...style }, [
   div({ width: `${pct}%`, height: height - 1, background: `linear-gradient(180deg,rgba(255,255,255,0.4),rgba(255,255,255,0) 55%),linear-gradient(90deg,${color}99,${color})`, boxShadow: `0 0 9px ${color}88` }, []),
 ]);
-
-/** Rating with its bar. */
-export function meter(title, value, width, color) {
-  const pct = Math.max(3, Math.min(100, ((Number(value) - 30) / 69) * 100));
-  return div({ width, alignItems: 'center', height: 31 }, [
-    div({ width: 108, fontSize: 15, color: QUIET }, title),
-    bar(pct, 9, color),
-    div({ width: 38, justifyContent: 'flex-end', fontSize: 18, color: INK }, String(value)),
-  ]);
-}

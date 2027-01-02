@@ -51,8 +51,6 @@ import {
   getScores,
   getScoreWeeks,
   getRosterFor,
-  getPlayerWeeklyStats,
-  getPlayerSeasonStats,
   getRecapArt,
   getTeamOverview,
   getTeamStatLeaders,
@@ -94,7 +92,6 @@ import {
   teamUrl,
   routeUrl,
   ROUTES,
-  playerViewRow,
   playerFlipRow,
   prospectFlipRows,
   playerChoicesEmbed,
@@ -233,30 +230,10 @@ async function cardReply(draw, filename, alt, links, textVersion) {
   }
 }
 
-// Fetch whatever extra data a /player view needs, then render it.
+// One side of a /player card, with the button that turns it over.
 async function renderPlayerView(player, team, view) {
-  const data = {};
-  if (view === "weekly") {
-    console.log(`[PLAYER] fetching weekly stats for ${player.player_fullName}`);
-    data.weekly = await withTimeout(
-      getPlayerWeeklyStats(player.player_fullName),
-      20_000,
-      "Weekly stats"
-    );
-    console.log(`[PLAYER] weekly rows: ${data.weekly?.weeks?.length ?? 0}`);
-  } else if (view === "season") {
-    console.log(`[PLAYER] fetching season stats for ${player.player_fullName}`);
-    data.season = await withTimeout(
-      getPlayerSeasonStats(player.player_fullName),
-      20_000,
-      "Season stats"
-    );
-    console.log(`[PLAYER] season rows: ${Array.isArray(data.season) ? data.season.length : 0}`);
-  } else if (view === "overview") {
-    data.art = await getRecapArt(player);
-  }
-  // The card image, with the view dropdown under it. If rendering fails for
-  // any reason, fall back to the text card so /player still answers.
+  const data = view === "overview" ? { art: await getRecapArt(player) } : {};
+  // If rendering fails for any reason, fall back to the text card so /player still answers.
   try {
     const png = await withTimeout(renderPlayerCard(player, team, view, data), 20_000, "Player card");
     const filename = `player-${player.id}-${view}.jpg`;
@@ -264,18 +241,15 @@ async function renderPlayerView(player, team, view) {
     return {
       content: `-# [View on XCFL Vault](<${playerUrl(player.player_fullName)}>)`,
       embeds: [],
-      // attachments: [] drops the previous view's image when the dropdown
-      // edits the message in place.
+      // attachments: [] drops the previous side's image when the
+      // card is turned over in place.
       attachments: [],
       files: [new AttachmentBuilder(png, { name: filename })],
-      components: [
-        ...(view === "overview" || view === "back" ? [playerFlipRow(player.id, view)] : []),
-        playerViewRow(player.id, view === "back" ? "overview" : view),
-      ],
+      components: [playerFlipRow(player.id, view)],
     };
   } catch (err) {
     console.error(`[PLAYER] card render failed, using text card: ${err.message}`);
-    const payload = playerEmbed(player, team, view === "back" ? "overview" : view, data);
+    const payload = playerEmbed(player, team);
     return { ...payload, attachments: [] };
   }
 }
@@ -364,13 +338,14 @@ async function handleTeamStatsViewSelect(interaction) {
   }
 }
 
-// The dropdown and the Flip button under a player card.
+// The Flip button under a player card. Cards posted before the dropdown was
+// removed still have one; using it brings back the front, without the dropdown.
 async function handlePlayerView(interaction) {
   // Edit the existing message in place rather than posting a new one.
   await interaction.deferUpdate();
   try {
     const [, playerId, side] = interaction.customId.split(":");
-    const view = side ?? interaction.values?.[0] ?? "overview";
+    const view = side === "back" ? "back" : "overview";
     const player = await getPlayerById(playerId);
     if (!player) {
       await interaction.editReply({
@@ -547,7 +522,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
     return;
   }
 
-  // Player card view switcher — must be checked before the trade handler.
+  // Turning a player card over — must be checked before the trade handler.
   if (
     (interaction.isStringSelectMenu() && interaction.customId.startsWith("player_view:")) ||
     (interaction.isButton() && interaction.customId.startsWith("player_flip:"))
@@ -719,7 +694,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
             15_000,
             "Roster lookup"
           );
-          // playerEmbed returns a full message payload (markdown + dropdown).
+          // playerEmbed returns a full message payload.
           await interaction.editReply(await renderPlayerView(byId, team, "overview"));
           console.log(`[PLAYER] reply sent for ${byId.player_fullName}`);
           break;

@@ -163,8 +163,8 @@ export function tab(c) {
   return `<path d="M${349 - half} 1026L${375 - half} 984H${375 + half}L${401 + half} 1026Z" fill="url(#foil)"/>${label(c.badge, 377, 1016, 29, '#0B0D10', 4, half * 2 - 20)}`;
 }
 
-export const sheet = (c, inner) => `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${defs(c)}<rect width="${W}" height="${H}"/>
-  <g clip-path="url(#card)">${inner}</g>${foilLine('M52 16H698L734 52V998L698 1034H52L16 998V52Z')}</svg>`;
+export const sheet = (c, inner) => `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${defs(c)}<rect width="${W}" height="${H}" fill="url(#trim)"/><rect x="9" y="9" width="${W - 18}" height="${H - 18}" rx="14"/>
+  <g clip-path="url(#card)">${inner}</g>${foilLine('M54 20H696L730 54V996L696 1030H54L20 996V54Z')}</svg>`;
 
 // --- the two sides -------------------------------------------------------------
 

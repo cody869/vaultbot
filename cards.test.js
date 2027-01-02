@@ -15,7 +15,7 @@ const { tradeSides, approvalPost } = await import("./tradeVoting.js");
 const { renderPlayerCard, splitName } = await import("./playerCard.js");
 const { fitWide, devTrait } = await import("./wideCard.js");
 const { recentResults } = await import("./vault.js");
-const { playerFlipRow } = await import("./embeds.js");
+const { playerFlipRow, playerEmbed } = await import("./embeds.js");
 const sharp = (await import("sharp")).default;
 const { initialsOf } = await import("./heroCard.js");
 
@@ -52,13 +52,24 @@ test("cards draw with missing data", async () => {
   assert.ok(isImage(await renderTeamCard({ teamName: "Nowhere", roster: [] })));
 });
 
-test("every player view draws, with and without data", async () => {
-  const p = { player_fullName: "Sam Test Jr.", player_position: "TE", team_abbrName: "AZ", spd: 90, passBlock: 60, abilities: [{ title: "A", rank: "Gold" }] };
-  const data = { weekly: { season: 88, weeks: [{ week_index: 1 }] }, season: [{ season: 88 }] };
-  for (const view of ["overview", "back", "ratings", "weekly", "season"]) {
-    assert.ok(isImage(await renderPlayerCard(p, null, view, data)), view);
+test("both sides of the player card draw, with and without data", async () => {
+  const p = { player_fullName: "Sam Test Jr.", player_position: "TE", team_abbrName: "AZ", spd: 90, passBlock: 60, player_devTrait: "Superstar", abilities: [{ title: "A", rank: "Gold" }] };
+  for (const view of ["overview", "back"]) {
+    const card = await renderPlayerCard(p, null, view);
+    assert.ok(isImage(card), view);
     assert.ok(isImage(await renderPlayerCard({}, null, view)), `${view}, empty`);
+    // The border runs along the very edge on every side.
+    for (const [left, top] of [[4, 1050], [1495, 1050], [750, 4], [750, 2095]]) {
+      const [r, g] = await sharp(card).extract({ left, top, width: 1, height: 1 }).raw().toBuffer();
+      assert.ok(r > 120 && g > 80, `${view} ${left},${top}`);
+    }
   }
+});
+
+test("the text card has the key facts and no dropdown", () => {
+  const out = playerEmbed({ id: "p1", player_fullName: "Sam Test", player_position: "QB", throwPower: 91, abilities: [{ title: "Gunslinger" }] });
+  assert.match(out.content, /Contract[\s\S]*Throw Power:\*\* 91[\s\S]*Gunslinger/);
+  assert.deepEqual(out.components, []);
 });
 
 test("the front takes recap art, and ignores a file that isn't a picture", async () => {

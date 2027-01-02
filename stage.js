@@ -16,14 +16,13 @@ import satori from 'satori';
 import { Resvg } from '@resvg/resvg-js';
 import sharp from 'sharp';
 import { div, parseHex, toHex, visibleAccent, mix as mixRgb } from './heroCard.js';
-import { WIDE, PAD, INK, loadFonts, devTrait, wide, quiet } from './wideCard.js';
+import { WIDE, INK, loadFonts, devTrait } from './wideCard.js';
 
 const FONT_FILE = fileURLToPath(new URL('./fonts/Archivo-Wide-Black.ttf', import.meta.url));
 const mix = (a, b, t) => toHex(mixRgb(parseHex(a), parseHex(b), t));
 
 /** Raised lettering for big names, and a softer shadow for small text on colour. */
 export const RAISED = { textShadow: '0 4px 0 rgba(0,0,0,0.35), 0 10px 22px rgba(0,0,0,0.55)' };
-export const SHADED = { textShadow: '0 2px 8px rgba(0,0,0,0.7)' };
 /** A raised panel that catches the light along its top edge. */
 export const GLASS = {
   background: 'linear-gradient(180deg,rgba(255,255,255,0.10),rgba(255,255,255,0.03))',
@@ -98,43 +97,11 @@ const DEFS = `<filter id="soft"><feGaussianBlur stdDeviation="6"/></filter><filt
 <linearGradient id="body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1D1E24"/><stop offset="1" stop-color="#0C0C0F"/></linearGradient>
 <linearGradient id="sheen" x1="0" y1="0" x2="1" y2=".4"><stop offset=".42" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".26"/><stop offset=".56" stop-color="#fff" stop-opacity="0"/></linearGradient>`;
 
-/**
- * A foil wall `height` tall over the charcoal body.
- * @param areas  [{ look, foil, from, to, light, slant }] — x range of each side, and where its colour
- *   is brightest. `slant` leans the inner edge.
- */
-export function wallScene({ height, areas, number = null }) {
-  return (W, H) => `<rect width="${W}" height="${H}" fill="url(#body)"/>${areas.map((a, i) => {
-    const c = lit(a.look), s = a.slant ?? 0, l = a.from === 0, r = a.to === W, w = a.to - a.from;
-    const poly = `${a.from + (l ? 0 : s)},0 ${a.to + (r ? 0 : s)},0 ${a.to - (r ? 0 : s)},${height} ${a.from - (l ? 0 : s)},${height}`;
-    return `<defs>${metal(`m${i}`, a.foil, W, height)}<radialGradient id="w${i}" gradientUnits="userSpaceOnUse" cx="${a.light}" cy="${height * 0.4}" r="${Math.max(w, height) * 0.9}"><stop offset="0" stop-color="${c.hot}" stop-opacity=".42"/><stop offset=".5" stop-color="${c.wall}" stop-opacity=".62"/><stop offset="1" stop-color="${c.edge}" stop-opacity=".82"/></radialGradient><clipPath id="c${i}"><polygon points="${poly}"/></clipPath></defs>
-      <g clip-path="url(#c${i})"><rect width="${W}" height="${height}" fill="${c.wall}"/>${shards(a.from - s, a.to + s, height, a.foil.ice)}<rect width="${W}" height="${height}" fill="url(#w${i})"/>${number != null ? numeral(number, W, height) : ''}<rect x="${a.from}" width="${w}" height="${height}" fill="url(#sheen)"/></g>`;
-  }).join('')}`;
-}
-
-const numeral = (n, W, height) => {
-  const at = `x="${W - 2}" y="${height - 22}" text-anchor="end" font-family="Archivo" font-weight="900" font-size="342" letter-spacing="-12"`;
-  return `<text ${at} transform="translate(6 9)" fill="#000" opacity=".4" filter="url(#soft)">${n}</text><text ${at} fill="url(#m0)" opacity=".24">${n}</text><text ${at} fill="none" stroke="url(#m0)" stroke-width="2.5" opacity=".8">${n}</text>`;
-};
-
 /** The metallic frame round the whole card, half in each foil when there are two. */
 export const frame = (foils) => (W, H) => foils.map((f, i) => {
   const x = (W / foils.length) * i, w = W / foils.length;
   return `<defs>${metal(`f${i}`, f, W, H)}<clipPath id="e${i}"><rect x="${x}" width="${w}" height="${H}"/></clipPath></defs><g clip-path="url(#e${i})" fill="none"><rect x="7" y="7" width="${W - 14}" height="${H - 14}" stroke="#000" stroke-opacity=".6" stroke-width="8"/><rect x="4" y="4" width="${W - 8}" height="${H - 8}" stroke="url(#f${i})" stroke-width="8"/><rect x="8.5" y="8.5" width="${W - 17}" height="${H - 17}" stroke="#fff" stroke-opacity=".4"/></g>`;
 }).join('');
-
-/** Darkens the foot of the wall for names, drops the wall's shadow on the body, lights the line between two sides, and adds the frame. */
-export function wallFront({ height, foils, foot = 0, top = 0, seam = null }) {
-  return (W, H) => `<defs><linearGradient id="q" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#050507" stop-opacity="${top}"/><stop offset=".28" stop-color="#050507" stop-opacity="0"/><stop offset=".5" stop-color="#050507" stop-opacity="0"/><stop offset="1" stop-color="#050507" stop-opacity="${foot}"/></linearGradient><linearGradient id="cast" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".6"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient><filter id="seam" filterUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${height}"><feGaussianBlur stdDeviation="9"/></filter><clipPath id="up"><rect width="${W}" height="${height}"/></clipPath></defs>
-    <rect width="${W}" height="${height}" fill="url(#q)"/>${seam ? `<g clip-path="url(#up)" stroke="#fff"><path d="${seam}" stroke-width="12" filter="url(#seam)" opacity=".8"/><path d="${seam}" stroke-width="3"/></g>` : ''}
-    <rect y="${height}" width="${W}" height="55" fill="url(#cast)"/>${frame(foils)(W, H)}${foils.map((f, i) => `<rect x="${(W / foils.length) * i}" y="${height - 4}" width="${W / foils.length}" height="4" fill="url(#f${i})"/>`).join('')}`;
-}
-
-/** A stat on its own raised tile. */
-export const statTile = (title, value, last = false) => div({ ...GLASS, flexDirection: 'column', flex: 1, padding: '13px 14px', marginRight: last ? 0 : 10 }, [
-  wide(value, 20), quiet(title, { fontSize: 13, marginTop: 7 }),
-]);
-export const statTiles = (pairs) => div({ padding: `20px ${PAD}px 0` }, pairs.map(([t, v], i) => statTile(t, v, i === pairs.length - 1)));
 
 // --- layers ------------------------------------------------------------------
 
@@ -242,11 +209,3 @@ async function drawStage(children, { width = WIDE, scene, front = null, behind =
     .composite([...placed, over, { input: await grain(), tile: true, blend: 'overlay' }, { input: text }].filter(Boolean))
     .removeAlpha().jpeg({ quality: 91, chromaSubsampling: '4:4:4' }).toBuffer();
 }
-
-/** A player's figure, or the team's logo standing in when there is no photo. */
-export const standIn = (photo, look, foil, box) => {
-  const { glow } = foil;
-  if (photo) return { photo, glow, ...box };
-  const size = box.size * 0.66;
-  return look.logo ? { photo: look.logo, glow, logo: true, size, x: box.x + (box.size - size) / 2, y: box.y + (box.size - size) * 0.15 } : null;
-};
