@@ -78,6 +78,7 @@ import { renderCompareCard } from "./compareCard.js";
 import { renderTeamCard } from "./teamCard.js";
 import { getBracket, describeBracket } from "./playoffBracket.js";
 import { renderBracketCard } from "./bracketCard.js";
+import { renderPowerCard, describePower } from "./powerCard.js";
 import { startTradeBlockWatcher } from "./tradeBlockWatcher.js";
 import {
   standingsEmbed,
@@ -886,7 +887,11 @@ client.on(Events.InteractionCreate, async (interaction) => {
       }
       case "power": {
         const data = await getPowerRankings();
-        await interaction.editReply({ embeds: [powerRankingsEmbed(data)] });
+        const asText = () => ({ embeds: [powerRankingsEmbed(data)] });
+        await interaction.editReply(data.rows.length
+          ? await cardReply(() => renderPowerCard(data), "power-rankings.png", describePower(data),
+            [["Full rankings on XCFL Vault", routeUrl(ROUTES.power)]], asText)
+          : asText());
         break;
       }
       case "tradeblock": {

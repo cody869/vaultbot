@@ -10,7 +10,7 @@ A Discord bot that pulls live league data from your **XCFL Vault** Base44 app an
 | `/leaders <category> [count]` | Stat leaders — passing/rushing/receiving yds·tds, ints, fumbles, receptions, sacks, def ints, forced fumbles |
 | `/scores [week] [season]` | Game scores for a week (defaults to latest); week has autocomplete |
 | `/submit_trade` | Build a trade step by step (teams → players → picks), then hand off to the app to finalize |
-| `/power` | Latest power rankings, with movement arrows |
+| `/power` | Latest power rankings as a graphic, with movement arrows (text list if the image fails) |
 | `/tradeblock [team]` | Trade block — all teams, or filter to one (name or abbreviation) |
 | `/trades [status]` | Recent trade submissions (filter by approved/pending/rejected) |
 

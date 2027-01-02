@@ -25,7 +25,7 @@ function looksLikeEmail(v) {
 }
 
 // Pick the first safe, non-email name from the candidates given.
-function safeName(...candidates) {
+export function safeName(...candidates) {
   for (const c of candidates) {
     if (c && !looksLikeEmail(c)) return String(c);
   }
