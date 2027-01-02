@@ -92,7 +92,6 @@ import {
   teamUrl,
   routeUrl,
   ROUTES,
-  playerFlipRow,
   prospectFlipRows,
   playerChoicesEmbed,
   scoresEmbed,
@@ -230,22 +229,21 @@ async function cardReply(draw, filename, alt, links, textVersion) {
   }
 }
 
-// One side of a /player card, with the button that turns it over.
-async function renderPlayerView(player, team, view) {
-  const data = view === "overview" ? { art: await getRecapArt(player) } : {};
+// The /player card, both sides in one picture.
+async function renderPlayerView(player, team) {
   // If rendering fails for any reason, fall back to the text card so /player still answers.
   try {
-    const png = await withTimeout(renderPlayerCard(player, team, view, data), 20_000, "Player card");
-    const filename = `player-${player.id}-${view}.jpg`;
-    console.log(`[PLAYER] rendered "${view}" card for ${player.player_fullName}`);
+    const png = await withTimeout(renderPlayerCard(player, team, await getRecapArt(player)), 20_000, "Player card");
+    const filename = `player-${player.id}.webp`;
+    console.log(`[PLAYER] rendered card for ${player.player_fullName}`);
     return {
       content: `-# [View on XCFL Vault](<${playerUrl(player.player_fullName)}>)`,
       embeds: [],
-      // attachments: [] drops the previous side's image when the
-      // card is turned over in place.
+      // attachments: [] drops the old picture when an older card
+      // is updated in place.
       attachments: [],
       files: [new AttachmentBuilder(png, { name: filename })],
-      components: [playerFlipRow(player.id, view)],
+      components: [],
     };
   } catch (err) {
     console.error(`[PLAYER] card render failed, using text card: ${err.message}`);
@@ -338,14 +336,13 @@ async function handleTeamStatsViewSelect(interaction) {
   }
 }
 
-// The Flip button under a player card. Cards posted before the dropdown was
-// removed still have one; using it brings back the front, without the dropdown.
+// Player cards used to have a dropdown and a Flip button. Using either on an
+// older post swaps it for the current card, which needs neither.
 async function handlePlayerView(interaction) {
   // Edit the existing message in place rather than posting a new one.
   await interaction.deferUpdate();
   try {
-    const [, playerId, side] = interaction.customId.split(":");
-    const view = side === "back" ? "back" : "overview";
+    const [, playerId] = interaction.customId.split(":");
     const player = await getPlayerById(playerId);
     if (!player) {
       await interaction.editReply({
@@ -356,12 +353,12 @@ async function handlePlayerView(interaction) {
       return;
     }
     const team = await getRosterFor(player.player_fullName);
-    await interaction.editReply(await renderPlayerView(player, team, view));
+    await interaction.editReply(await renderPlayerView(player, team));
   } catch (err) {
     console.error("Player view error:", err);
     try {
       await interaction.followUp({
-        content: `${err.message || "Could not switch views."}`,
+        content: `${err.message || "Could not update the card."}`,
         ephemeral: true,
       });
     } catch {}
@@ -522,7 +519,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
     return;
   }
 
-  // Turning a player card over — must be checked before the trade handler.
+  // Controls on older player cards — must be checked before the trade handler.
   if (
     (interaction.isStringSelectMenu() && interaction.customId.startsWith("player_view:")) ||
     (interaction.isButton() && interaction.customId.startsWith("player_flip:"))
@@ -695,7 +692,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
             "Roster lookup"
           );
           // playerEmbed returns a full message payload.
-          await interaction.editReply(await renderPlayerView(byId, team, "overview"));
+          await interaction.editReply(await renderPlayerView(byId, team));
           console.log(`[PLAYER] reply sent for ${byId.player_fullName}`);
           break;
         }
@@ -725,7 +722,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
           15_000,
           "Roster lookup"
         );
-        await interaction.editReply(await renderPlayerView(match, team, "overview"));
+        await interaction.editReply(await renderPlayerView(match, team));
         console.log(`[PLAYER] reply sent for ${match.player_fullName}`);
         break;
       }

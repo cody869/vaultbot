@@ -454,17 +454,6 @@ function ratingLines(p, pairs) {
   return out;
 }
 
-// Turns the player card over.
-export function playerFlipRow(playerId, view) {
-  const back = view === "back";
-  return new ActionRowBuilder().addComponents(
-    new ButtonBuilder()
-      .setCustomId(`player_flip:${playerId}:${back ? "overview" : "back"}`)
-      .setLabel(back ? "Flip to front" : "Flip to ratings")
-      .setStyle(ButtonStyle.Secondary)
-  );
-}
-
 const PROSPECT_SIDES = { front: "Flip to front", back: "Flip to ratings", report: "Scouting report" };
 /** Buttons to a prospect card's other sides; none when it only has a front. */
 export function prospectFlipRows(prospectId, sides, side) {

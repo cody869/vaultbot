@@ -4,6 +4,8 @@
 //             stadium; overall, name, three position and three athletic ratings
 //   back      bio, contract, more ratings, abilities
 //
+// They post side by side as one picture.
+//
 // The trim shows the dev trait: red foil for X-Factor, gold for Superstar,
 // silver for Star, the team's own colour for everyone else. The layout is
 // fixed, so this writes the SVG directly, as powerCard.js does.
@@ -163,7 +165,7 @@ export function tab(c) {
   return `<path d="M${349 - half} 1026L${375 - half} 984H${375 + half}L${401 + half} 1026Z" fill="url(#foil)"/>${label(c.badge, 377, 1016, 29, '#0B0D10', 4, half * 2 - 20)}`;
 }
 
-export const sheet = (c, inner) => `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${defs(c)}<rect width="${W}" height="${H}" fill="url(#trim)"/><rect x="9" y="9" width="${W - 18}" height="${H - 18}" rx="14"/>
+export const sheet = (c, inner) => `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${defs(c)}<rect width="${W}" height="${H}" fill="url(#trim)"/><rect x="9" y="9" width="${W - 18}" height="${H - 18}" rx="16"/>
   <g clip-path="url(#card)">${inner}</g>${foilLine('M54 20H696L730 54V996L696 1030H54L20 996V54Z')}</svg>`;
 
 // --- the two sides -------------------------------------------------------------
@@ -216,7 +218,7 @@ function back(c) {
   return sheet(c, `${stadium(c)}<rect width="${W}" height="${H}" fill="${c.dark}" opacity=".84"/>${wedge(c, 0.74)}${corner(c, 33)}
     ${c.first ? label(c.first, 228, 86, 26, c.soft, 6, 320, 'start') : ''}
     ${fitted(c.last.toUpperCase(), 228, 150, 66, 316, { font: SLAB, weight: 400, anchor: 'start', extra: 'stroke="#fff" stroke-width="3.4"' })}
-    ${label(c.teamName, 228, 184, 20, c.soft, 4, 330, 'start')}
+    ${label(c.teamName, 228, 184, 20, c.soft, 4, 305, 'start')}
     ${strip(c, 222, [['Age', p.player_age ?? '—'], ['Height', heightText(p.player_height)], ['Weight', p.player_weight ? `${p.player_weight} lb` : '—'], ['College', p.player_college || '—'],
     ['Season', Number.isNaN(years) ? '—' : years === 0 ? 'Rookie' : `Year ${years + 1}`]])}
     ${strip(c, 292, [['Years left', left != null ? (length != null ? `${left} of ${length}` : left) : '—'], ['Cap hit', fmtMoney(p.player_capHit)], ['Salary', fmtMoney(p.player_contractSalary)],
@@ -290,22 +292,25 @@ export async function portrait(c) {
   return uri(await sharp(data, { raw: info }).sharpen({ sigma: 1.4 }).modulate({ brightness: 1.08 }).png({ compressionLevel: 2 }).toBuffer(), 'png');
 }
 
+const GAP = 40; // between the two sides, in drawn pixels
+
 /**
+ * Both sides of the card next to each other, with see-through corners and gap.
  * @param {object} p     Player row
  * @param {object} team  roster/team row (may be null)
- * @param {string} side  'overview' for the front, 'back' for the back
  * @param {Buffer} art   the player's recap art, when there is some
- * @returns {Promise<Buffer>} JPEG, 1500×2100
+ * @returns {Promise<Buffer>} WebP, 3040×2100
  */
-export async function renderCollectorCard(p, team = null, side = 'overview', art = null) {
-  const c = facts(p, team);
-  let svg;
-  if (side === 'back') svg = back(c);
-  else {
-    const scene = art ? await cropArt(art).catch((err) => console.error(`[CARD] recap art unusable: ${err.message}`)) : null;
-    svg = front(c, { art: scene, photo: scene ? null : await portrait(c) });
-  }
-  return toJpeg(svg, W * 2);
+export async function renderCollectorCard(p, team = null, art = null) {
+  const c = facts(p, team), w = W * 2, h = H * 2;
+  const scene = art ? await cropArt(art).catch((err) => console.error(`[CARD] recap art unusable: ${err.message}`)) : null;
+  const corners = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" rx="44"/></svg>`);
+  const side = async (svg, left) => {
+    const out = draw(svg, w), raw = { width: out.width, height: out.height, channels: 4 };
+    return { input: await sharp(out.pixels, { raw }).composite([{ input: corners, blend: 'dest-in' }]).raw().toBuffer(), raw, left, top: 0 };
+  };
+  const sides = [await side(front(c, { art: scene, photo: scene ? null : await portrait(c) }), 0), await side(back(c), w + GAP)];
+  return sharp({ create: { width: w * 2 + GAP, height: h, channels: 4, background: '#00000000' } }).composite(sides).webp({ quality: 88, effort: 2 }).toBuffer();
 }
 
 /** Draws an SVG `width` pixels wide as a JPEG. */

@@ -15,7 +15,7 @@ const { tradeSides, approvalPost } = await import("./tradeVoting.js");
 const { renderPlayerCard, splitName } = await import("./playerCard.js");
 const { fitWide, devTrait } = await import("./wideCard.js");
 const { recentResults } = await import("./vault.js");
-const { playerFlipRow, playerEmbed } = await import("./embeds.js");
+const { playerEmbed } = await import("./embeds.js");
 const sharp = (await import("sharp")).default;
 const { initialsOf } = await import("./heroCard.js");
 
@@ -52,18 +52,17 @@ test("cards draw with missing data", async () => {
   assert.ok(isImage(await renderTeamCard({ teamName: "Nowhere", roster: [] })));
 });
 
-test("both sides of the player card draw, with and without data", async () => {
+test("the player card shows both sides, bordered, with see-through corners", async () => {
   const p = { player_fullName: "Sam Test Jr.", player_position: "TE", team_abbrName: "AZ", spd: 90, passBlock: 60, player_devTrait: "Superstar", abilities: [{ title: "A", rank: "Gold" }] };
-  for (const view of ["overview", "back"]) {
-    const card = await renderPlayerCard(p, null, view);
-    assert.ok(isImage(card), view);
-    assert.ok(isImage(await renderPlayerCard({}, null, view)), `${view}, empty`);
-    // The border runs along the very edge on every side.
-    for (const [left, top] of [[4, 1050], [1495, 1050], [750, 4], [750, 2095]]) {
-      const [r, g] = await sharp(card).extract({ left, top, width: 1, height: 1 }).raw().toBuffer();
-      assert.ok(r > 120 && g > 80, `${view} ${left},${top}`);
-    }
+  const card = await renderPlayerCard(p), { data, info } = await sharp(card).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  assert.deepEqual([(await sharp(card).metadata()).format, info.width, info.height], ["webp", 3040, 2100]);
+  const at = (x, y) => [...data.subarray((y * info.width + x) * 4, (y * info.width + x) * 4 + 4)];
+  for (const left of [0, 1540]) for (const [x, y] of [[4, 1050], [1495, 1050], [750, 4], [750, 2095]]) {
+    const [r, g, , a] = at(left + x, y);
+    assert.ok(r > 120 && g > 80 && a === 255, `${left} ${x},${y}`);
   }
+  for (const x of [1, 1520, 3038]) assert.equal(at(x, 1)[3], 0);
+  assert.ok((await renderPlayerCard({})).length);
 });
 
 test("the text card has the key facts and no dropdown", () => {
@@ -74,15 +73,9 @@ test("the text card has the key facts and no dropdown", () => {
 
 test("the front takes recap art, and ignores a file that isn't a picture", async () => {
   const wide = await sharp({ create: { width: 1536, height: 1024, channels: 3, background: "#00ff00" } }).jpeg().toBuffer();
-  const pixel = async (art) => [...(await sharp(await renderPlayerCard({ player_fullName: "Sam Test" }, null, "overview", { art })).extract({ left: 750, top: 900, width: 1, height: 1 }).raw().toBuffer())];
+  const pixel = async (art) => [...(await sharp(await renderPlayerCard({ player_fullName: "Sam Test" }, null, art)).extract({ left: 750, top: 900, width: 1, height: 1 }).raw().toBuffer())];
   assert.ok((await pixel(wide))[1] > 200);
   assert.ok((await pixel(Buffer.from("no")))[1] < 200);
-});
-
-test("Flip turns the card over and only offers the other side", () => {
-  const button = (view) => playerFlipRow("p1", view).toJSON().components[0];
-  assert.deepEqual([button("overview").custom_id, button("overview").label], ["player_flip:p1:back", "Flip to ratings"]);
-  assert.deepEqual([button("back").custom_id, button("back").label], ["player_flip:p1:overview", "Flip to front"]);
 });
 
 test("names split and shrink to fit", () => {
