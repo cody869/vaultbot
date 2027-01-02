@@ -63,6 +63,10 @@ test("recap art is bytes when the Vault has a picture, otherwise null", async ()
     globalThis.fetch = async (url) => { seen.push(url); return new Response("jpg", { headers: { "content-type": "image/jpeg" } }); };
     assert.equal(String(await getRecapArt(player)), "jpg");
     assert.ok(seen[0].endsWith("/recap-art/55?player=Jo%20Test"));
+    for (const [header, spot] of [["0.5 0 1.4", { x: 0.5, y: 0, zoom: 1.4 }], ["0.5 0", undefined], ["2 0 1", undefined]]) {
+      globalThis.fetch = async () => new Response("jpg", { headers: { "content-type": "image/jpeg", "x-card-spot": header } });
+      assert.deepEqual((await getRecapArt(player)).spot, spot);
+    }
     assert.equal(await getRecapArt({}), null);
     for (const reply of [() => Response.json({}, { status: 404 }), () => Response.json([]), () => { throw new Error("offline"); }]) {
       globalThis.fetch = async () => reply();

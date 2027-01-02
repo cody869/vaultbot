@@ -76,6 +76,10 @@ test("a wide picture is cut a little right of its middle, and finished art is ke
   assert.deepEqual(await edges(await strip(2396, 830, 1396)), [false, true]);
   assert.deepEqual(await edges(await strip(2396, 730, 1396)), [true, false]);
   assert.deepEqual(await edges(await strip(1396, 0, 1396)), [true, true]);
+  // A commissioner's framing wins: hard left, then zoomed in on the middle half.
+  const framed = async (bytes, spot) => edges(Object.assign(await bytes, { spot }));
+  assert.deepEqual(await framed(strip(2396, 0, 1396), { x: 0, y: 0.5, zoom: 1 }), [true, true]);
+  assert.deepEqual(await framed(strip(2396, 850, 696), { x: 0.5, y: 0, zoom: 2 }), [true, true]);
 });
 
 test("the text card has the key facts and no dropdown", () => {

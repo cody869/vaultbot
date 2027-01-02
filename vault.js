@@ -106,7 +106,10 @@ changes.setSource(async () => {
   return { status: res.status, body: await res.json().catch(() => null) };
 });
 
-/** The player's newest recap art as JPEG bytes, or null when there is none or the Vault can't say. */
+/**
+ * The player's newest recap art as JPEG bytes, or null when there is none or the Vault can't say.
+ * When a commissioner has framed it, the bytes carry a spot: { x, y, zoom }.
+ */
 export async function getRecapArt(player) {
   if (!player?.madden_roster_id) return null;
   try {
@@ -115,7 +118,10 @@ export async function getRecapArt(player) {
       { headers: authHeaders(), signal: AbortSignal.timeout(6_000) }
     );
     if (!res.ok || !/^image\//.test(res.headers.get("content-type") ?? "")) return null;
-    return Buffer.from(await res.arrayBuffer());
+    const bytes = Buffer.from(await res.arrayBuffer());
+    const [x, y, zoom] = (res.headers.get("x-card-spot") ?? "").split(" ").map(Number);
+    if (x >= 0 && x <= 1 && y >= 0 && y <= 1 && zoom >= 1 && zoom <= 4) bytes.spot = { x, y, zoom };
+    return bytes;
   } catch {
     return null;
   }

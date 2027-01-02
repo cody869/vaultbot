@@ -237,11 +237,12 @@ export async function figure(c, src, y) {
 
 // How far along a wide picture the card's part sits, 0 left to 1 right. The Vault's card art page (staging/CardCrop.jsx) uses the same number.
 const RECAP_X = 0.78;
-/** Recap art has the player right of the middle of a wide picture; the card keeps that part. */
+/** Recap art has the player right of the middle of a wide picture; the card keeps that part, or the part a commissioner chose. */
 export async function cropArt(bytes) {
   const { width, height } = await sharp(bytes).metadata();
-  const w = Math.min(width, Math.round(height * (698 / 850)));
-  return uri(await sharp(bytes).extract({ left: Math.round((width - w) * RECAP_X), top: 0, width: w, height }).resize(1396, 1700, { fit: 'cover' }).jpeg({ quality: 92 }).toBuffer(), 'jpeg');
+  const { x, y, zoom } = bytes.spot ?? { x: RECAP_X, y: 0.5, zoom: 1 }, shape = 698 / 850;
+  const w = Math.max(1, Math.round(Math.min(width, height * shape) / zoom)), h = Math.max(1, Math.round(Math.min(height, width / shape) / zoom));
+  return uri(await sharp(bytes).extract({ left: Math.round((width - w) * x), top: Math.round((height - h) * y), width: w, height: h }).resize(1396, 1700, { fit: 'cover' }).jpeg({ quality: 92 }).toBuffer(), 'jpeg');
 }
 
 /** True when the picture is one of EA's stand-ins for made-up players. */
