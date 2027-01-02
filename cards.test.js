@@ -8,7 +8,7 @@ process.env.BASE44_APP_ID = "app";
 globalThis.fetch = async () => { throw new Error("offline"); };
 
 const { renderTradeCard, splitPick, pickFacts, arrange } = await import("./tradeCard.js");
-const { facts, miniCard } = await import("./collectorCard.js");
+const { facts, miniCard, cropArt } = await import("./collectorCard.js");
 const { renderCompareCard } = await import("./compareCard.js");
 const { renderTeamCard } = await import("./teamCard.js");
 const { tradeSides, approvalPost } = await import("./tradeVoting.js");
@@ -63,6 +63,19 @@ test("the player card shows both sides, bordered, with see-through corners", asy
   }
   for (const x of [1, 1520, 3038]) assert.equal(at(x, 1)[3], 0);
   assert.ok((await renderPlayerCard({})).length);
+});
+
+test("a wide picture is cut a little right of its middle, and finished art is kept whole", async () => {
+  const strip = (width, left, w) => sharp({ create: { width, height: 1700, channels: 3, background: "#ff0000" } }).composite([{ input: { create: { width: w, height: 1700, channels: 3, background: "#00ff00" } }, left, top: 0 }]).jpeg().toBuffer();
+  const edges = async (bytes) => {
+    const { data, info } = await sharp(Buffer.from((await cropArt(bytes)).split(",")[1], "base64")).raw().toBuffer({ resolveWithObject: true });
+    return [20, info.width - 20].map((x) => data[(800 * info.width + x) * 3 + 1] > 200);
+  };
+  // 2396 wide leaves 1000 to spare, so the card starts 780 in.
+  assert.deepEqual(await edges(await strip(2396, 780, 1396)), [true, true]);
+  assert.deepEqual(await edges(await strip(2396, 830, 1396)), [false, true]);
+  assert.deepEqual(await edges(await strip(2396, 730, 1396)), [true, false]);
+  assert.deepEqual(await edges(await strip(1396, 0, 1396)), [true, true]);
 });
 
 test("the text card has the key facts and no dropdown", () => {
