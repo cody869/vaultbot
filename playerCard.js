@@ -5,8 +5,8 @@
 //   weekly    the latest season's game-by-game lines
 //   season    season-by-season totals
 //
-// Every view shares the same top: the player's cut-out photo on solid team
-// colour with their jersey number behind, name, and overall. The rating picks,
+// Every view shares the same top: the player's cut-out photo on team colour
+// under foil tinted by their dev trait, with their jersey number behind, name, and overall. The rating picks,
 // money formatting and stat lines are the text card's (embeds.js playerEmbed).
 // A rostered player's ratings are public, so exact values show.
 
@@ -16,16 +16,17 @@ import {
   fmtMoney, fullRatings, blockingRatings, relevantRatings, weeklyStatLine, seasonStatLines,
 } from './embeds.js';
 import {
-  div, WIDE, PAD, INNER, PANEL, INK, QUIET, LINE, teamLook, loadPortrait, devTag, img, cutout, wide, fitWide,
-  quiet, heading, fact, meter, renderWide,
+  div, WIDE, PAD, INNER, INK, QUIET, LINE, teamLook, loadPortrait, devTag, img, wide, fitWide,
+  quiet, heading, fact, meter,
 } from './wideCard.js';
+import { renderStage, wallScene, wallFront, standIn, playerFoil, statTiles, RAISED, SHADED, GLASS } from './stage.js';
 
 export { loadPortrait };
 
 // Framing for EA portraits inside a round medallion (the weekly digest).
 export const PORTRAIT_FRAMING = { scale: 1.05, originY: 0.5, dy: 0.06 };
 
-const PHOTO = 320;
+const PHOTO = 330, HERO = 340;
 const ABILITY_COLORS = { Platinum: '#E5E7EB', Gold: '#F2C94C', Silver: '#B9BEC7', Bronze: '#D69E6B' };
 const SUFFIX = /^(jr|sr|ii|iii|iv|v|vi)\.?$/i;
 
@@ -43,27 +44,26 @@ function heightText(h) {
   return `${Math.floor(inches / 12)}'${inches % 12}"`;
 }
 
-function hero(p, look, photo) {
+const numberOf = (p) => (/^\d{1,2}$/.test(String(p.player_jerseyNum ?? '').trim()) ? String(p.player_jerseyNum).trim() : null);
+
+function hero(p, look) {
   const [first, last] = splitName(p.player_fullName);
-  const number = p.player_jerseyNum != null && p.player_jerseyNum !== '' ? String(p.player_jerseyNum) : null;
-  const textW = WIDE - PHOTO - PAD - 16;
-  return div({ height: 340, background: look.field, position: 'relative', overflow: 'hidden', color: look.on }, [
-    number ? div({ position: 'absolute', right: -14, top: -38 }, [wide(number, 330, { color: look.ghost })]) : null,
-    div({ position: 'absolute', left: 4, bottom: 0 }, [cutout(photo, p.player_fullName, PHOTO, look)]),
-    div({ position: 'absolute', left: PHOTO + 16, top: 0, width: textW, height: 340, flexDirection: 'column', justifyContent: 'space-between', padding: `${PAD}px 0` }, [
+  const number = numberOf(p), textW = WIDE - PHOTO - PAD - 20;
+  return div({ height: HERO, position: 'relative', color: '#FFFFFF' }, [
+    div({ position: 'absolute', left: PHOTO + 20, top: 0, width: textW, height: HERO, flexDirection: 'column', justifyContent: 'space-between', padding: `${PAD}px 0` }, [
       div({ alignItems: 'center' }, [
         look.logo ? img(look.logo, 38, 38, { marginRight: 12 }) : null,
-        div({ fontSize: 18 }, [look.nick, p.player_position, number ? `#${number}` : null].filter(Boolean).join('  ·  ')),
+        div({ fontSize: 18, ...SHADED }, [look.nick, p.player_position, number ? `#${number}` : null].filter(Boolean).join('  ·  ')),
       ].filter(Boolean)),
       div({ flexDirection: 'column' }, [
-        first ? div({ fontSize: 26, marginBottom: 4 }, first) : null,
-        wide(last.toUpperCase(), fitWide(last.toUpperCase(), textW, 62)),
+        first ? div({ fontSize: 26, marginBottom: 4, ...SHADED }, first) : null,
+        wide(last.toUpperCase(), fitWide(last.toUpperCase(), textW, 62), RAISED),
       ].filter(Boolean)),
       div({ alignItems: 'flex-end' }, [
-        wide(p.player_ovr ?? '—', 76),
+        wide(p.player_ovr ?? '—', 80, RAISED),
         div({ flexDirection: 'column', marginLeft: 14, alignItems: 'flex-start' }, [
           devTag(p.player_devTrait),
-          div({ fontSize: 17, marginTop: 8, marginBottom: 2 }, 'Overall'),
+          div({ fontSize: 17, marginTop: 8, marginBottom: 2, ...SHADED }, 'Overall'),
         ].filter(Boolean)),
       ]),
     ]),
@@ -73,13 +73,13 @@ function hero(p, look, photo) {
 const section = (title, body) => div({ flexDirection: 'column', padding: `26px ${PAD}px 0` }, [heading(title), ...[].concat(body)]);
 
 /** Ratings in columns, read top to bottom. */
-function ratingColumns(p, pairs, look, cols) {
+function ratingColumns(p, pairs, color, cols) {
   const gap = 28, width = (INNER - gap * (cols - 1)) / cols, rows = Math.ceil(pairs.length / cols);
   return div({ justifyContent: 'space-between' }, Array.from({ length: cols }, (_, c) =>
-    div({ flexDirection: 'column', width }, pairs.slice(c * rows, (c + 1) * rows).map(([label, k]) => meter(label, p[k], width, look.bright)))));
+    div({ flexDirection: 'column', width }, pairs.slice(c * rows, (c + 1) * rows).map(([label, k]) => meter(label, p[k], width, color)))));
 }
 
-function overviewBody(p, look) {
+function overviewBody(p, color) {
   const length = p.player_contractLength, left = p.player_contractYrsLeft;
   const out = [section('Contract', div({}, [
     fact('Years left', left != null ? (length != null ? `${left} of ${length}` : left) : '—'),
@@ -90,21 +90,21 @@ function overviewBody(p, look) {
     fact('Penalty', fmtMoney(p.player_capPenalty)),
   ]))];
   const pairs = relevantRatings(p);
-  if (pairs.length) out.push(section('Key ratings', ratingColumns(p, pairs, look, 2)));
+  if (pairs.length) out.push(section('Key ratings', ratingColumns(p, pairs, color, 2)));
   const abilities = Array.isArray(p.abilities) ? p.abilities.filter((a) => a?.title) : [];
   if (abilities.length) {
     out.push(section('Abilities', div({ flexWrap: 'wrap' }, abilities.map((a) =>
-      div({ background: PANEL, borderLeft: `4px solid ${ABILITY_COLORS[a.rank] || INK}`, padding: '8px 14px', marginRight: 10, marginBottom: 8, fontSize: 16 }, a.title)))));
+      div({ ...GLASS, borderLeft: `4px solid ${ABILITY_COLORS[a.rank] || INK}`, padding: '8px 14px', marginRight: 10, marginBottom: 8, fontSize: 16 }, a.title)))));
   }
   return out;
 }
 
-function ratingsBody(p, look) {
+function ratingsBody(p, color) {
   const pairs = fullRatings(p), blocking = blockingRatings(p);
   return [
-    section('Full ratings', pairs.length ? ratingColumns(p, pairs, look, 3) : quiet('No ratings on file.')),
+    section('Full ratings', pairs.length ? ratingColumns(p, pairs, color, 3) : quiet('No ratings on file.')),
     // Tight ends only: blocking gets its own section.
-    blocking.length ? section('Blocking', ratingColumns(p, blocking, look, 3)) : null,
+    blocking.length ? section('Blocking', ratingColumns(p, blocking, color, 3)) : null,
   ];
 }
 
@@ -134,7 +134,7 @@ function seasonBody(seasonRows) {
  * @param {object} team   roster/team row from getRosterFor (may be null)
  * @param {string} view   "overview" | "ratings" | "weekly" | "season"
  * @param {object} data   { weekly, season } for those views
- * @returns {Promise<Buffer>} PNG
+ * @returns {Promise<Buffer>} JPEG
  */
 export async function renderPlayerCard(p, team = null, view = 'overview', data = {}) {
   // Some rows carry only the abbreviation; the look is keyed by name.
@@ -142,20 +142,26 @@ export async function renderPlayerCard(p, team = null, view = 'overview', data =
   const teamName = team?.team_name || p.team_name || TEAMS[abbr]?.name || '';
   const [look, photo] = await Promise.all([teamLook(teamName), loadPortrait(p.portraitId)]);
   const yrs = p.player_yrsPro != null ? Number(p.player_yrsPro) : null;
+  const foil = playerFoil(p.player_devTrait);
   const body =
-    view === 'ratings' ? ratingsBody(p, look)
+    view === 'ratings' ? ratingsBody(p, foil.bar)
       : view === 'weekly' ? weeklyBody(data.weekly)
         : view === 'season' ? seasonBody(data.season)
-          : overviewBody(p, look);
-  return renderWide([
-    hero(p, look, photo),
-    div({ background: PANEL, padding: `18px ${PAD}px` }, [
-      fact('Age', p.player_age ?? '—'),
-      fact('Height', heightText(p.player_height)),
-      fact('Weight', p.player_weight ? `${p.player_weight} lb` : '—'),
-      fact('Season', yrs == null ? '—' : yrs === 0 ? 'Rookie' : `Year ${yrs + 1}`),
+          : overviewBody(p, foil.bar);
+  return renderStage([
+    hero(p, look),
+    statTiles([
+      ['Age', p.player_age ?? '—'],
+      ['Height', heightText(p.player_height)],
+      ['Weight', p.player_weight ? `${p.player_weight} lb` : '—'],
+      ['Season', yrs == null ? '—' : yrs === 0 ? 'Rookie' : `Year ${yrs + 1}`],
     ]),
     ...body.filter(Boolean),
-    div({ height: PAD }, []),
-  ]);
+    div({ height: PAD + 4 }, []),
+  ], {
+    floor: HERO - 3,
+    scene: wallScene({ height: HERO, number: numberOf(p), areas: [{ look, foil, from: 0, to: WIDE, light: 165 }] }),
+    front: wallFront({ height: HERO, foils: [foil] }),
+    figures: [standIn(photo, look, foil, { x: -6, y: HERO - PHOTO, size: PHOTO })],
+  });
 }

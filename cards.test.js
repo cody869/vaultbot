@@ -16,7 +16,7 @@ const { fitWide, devTrait } = await import("./wideCard.js");
 const { recentResults } = await import("./vault.js");
 const { initialsOf } = await import("./heroCard.js");
 
-const isPng = (b) => b.subarray(1, 4).toString() === "PNG";
+const isImage = (b) => b[0] === 0xff && b[1] === 0xd8;
 const trade = {
   team1: "Washington Commanders", team2: "Denver Broncos", votes: [{ vote: "approve" }],
   team1_players: ["Derick Hall"], team1_picks: ["Future R1"], team2_players: ["Xavier Beasley"], team2_picks: [],
@@ -32,7 +32,7 @@ test("each team is shown receiving what the other sent", () => {
 test("the approval posts a picture, tags the owners and describes the trade", async () => {
   const post = await approvalPost(trade, players, { owners: [{ discordId: "1" }, { discordId: "2" }] });
   assert.match(post.content, /^<@1> <@2>\n/);
-  assert.ok(isPng(post.files[0].attachment));
+  assert.ok(isImage(post.files[0].attachment));
   assert.match(post.files[0].description, /Denver Broncos receives Derick Hall, Future R1/);
 });
 
@@ -44,17 +44,17 @@ test("a failed picture still posts the trade as text", async () => {
 });
 
 test("cards draw with missing data", async () => {
-  assert.ok(isPng(await renderTradeCard({}, tradeSides({}))));
-  assert.ok(isPng(await renderCompareCard({ player_fullName: "A" }, { player_position: "K", spd: 60 })));
-  assert.ok(isPng(await renderTeamCard({ teamName: "Nowhere", roster: [] })));
+  assert.ok(isImage(await renderTradeCard({}, tradeSides({}))));
+  assert.ok(isImage(await renderCompareCard({ player_fullName: "A" }, { player_position: "K", spd: 60 })));
+  assert.ok(isImage(await renderTeamCard({ teamName: "Nowhere", roster: [] })));
 });
 
 test("every player view draws, with and without data", async () => {
   const p = { player_fullName: "Sam Test Jr.", player_position: "TE", team_abbrName: "AZ", spd: 90, passBlock: 60, abilities: [{ title: "A", rank: "Gold" }] };
   const data = { weekly: { season: 88, weeks: [{ week_index: 1 }] }, season: [{ season: 88 }] };
   for (const view of ["overview", "ratings", "weekly", "season"]) {
-    assert.ok(isPng(await renderPlayerCard(p, null, view, data)), view);
-    assert.ok(isPng(await renderPlayerCard({}, null, view)), `${view}, empty`);
+    assert.ok(isImage(await renderPlayerCard(p, null, view, data)), view);
+    assert.ok(isImage(await renderPlayerCard({}, null, view)), `${view}, empty`);
   }
 });
 

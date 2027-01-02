@@ -2,13 +2,12 @@
 //
 // It follows the Vault site (staging/charcoal.css in xcfl-vault-beta):
 // charcoal, warm white, Archivo at its widest and heaviest for names and big
-// numbers, Instrument Sans for everything else, square corners. Solid team
-// colour carries each card. Laid out 800 px wide and rasterized at 2x.
+// numbers, Instrument Sans for everything else, square corners. Foil over
+// team colour (stage.js) carries each card. Laid out 800 px wide and
+// rasterized at 2x.
 
 import fs from 'fs';
 import { fileURLToPath } from 'url';
-import satori from 'satori';
-import { Resvg } from '@resvg/resvg-js';
 import { loadLogoDataUri } from './cardKit.js';
 import { TEAMS, getTeam } from './teamLogos.js';
 import { abbrFromName } from './emoji.js';
@@ -24,13 +23,12 @@ export const INK = '#F3F2EC';
 export const QUIET = '#A6A29B';
 export const DIM = '#77746F';
 export const LINE = '1px solid #2F2E33';
-export const TRACK = '#2A2A2E';
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 export const SHIELD = here('./logos/XCFL.png');
 
 let fonts = null;
-const loadFonts = () => (fonts ??= [
+export const loadFonts = () => (fonts ??= [
   { name: 'Wide', data: fs.readFileSync(here('./fonts/Archivo-Wide-Black.ttf')), weight: 900, style: 'normal' },
   { name: 'Sans', data: fs.readFileSync(here('./fonts/InstrumentSans-SemiBold.ttf')), weight: 600, style: 'normal' },
 ]);
@@ -87,6 +85,14 @@ export function colorLook(hex) {
   };
 }
 
+// Second team colours, for trim. The first ones are in teamLogos.js.
+const SECOND = {
+  ARI: '#FFB612', ATL: '#A5ACAF', BAL: '#9E7C0C', BUF: '#C60C30', CAR: '#BFC0BF', CHI: '#DD4814', CIN: '#F4F3EE', CLE: '#FF3C00',
+  DAL: '#869397', DEN: '#0A2343', DET: '#B0B7BC', GB: '#FFB612', HOU: '#A71930', IND: '#A2AAAD', JAX: '#D7A22A', KC: '#FFB81C',
+  LAC: '#FFC20E', LAR: '#FFA300', LV: '#A5ACAF', MIA: '#FC4C02', MIN: '#FFC62F', NE: '#C60C30', NO: '#F4F3EE', NYG: '#A71930',
+  NYJ: '#F4F3EE', PHI: '#A5ACAF', PIT: '#F4F3EE', SEA: '#69BE28', SF: '#B3995D', TB: '#D50A0A', TEN: '#4B92DB', WAS: '#FFB612',
+};
+
 /** Colours, name and logo for a team name. Unknown teams are grey with no logo. */
 export async function teamLook(teamName) {
   const abbr = abbrFromName(teamName);
@@ -95,6 +101,7 @@ export async function teamLook(teamName) {
     name: teamName || 'Free Agent',
     nick: info?.name ?? (teamName || 'Free Agent'),
     ...colorLook(info?.color),
+    second: SECOND[abbr] ?? null,
     logo: info ? await loadLogoDataUri(info.logoUrl).catch(() => null) : null,
   };
 }
@@ -124,7 +131,7 @@ export async function loadPortrait(portraitId) {
 /** Portraits for several players, in order. A missing one is null (drawn as initials). */
 export const loadFaces = (players) => Promise.all(players.map((p) => loadPortrait(p?.portraitId)));
 
-const DEV = { 3: ['X-Factor', '#FF7A70'], 2: ['Superstar', '#C79BFF'], 1: ['Star', '#F2C94C'] };
+const DEV = { 3: ['X-Factor', '#FF7A70'], 2: ['Superstar', '#F2C94C'], 1: ['Star', '#C9D1DC'] };
 /** { label, color } for a dev trait given as a number or a word; null for a normal player. */
 export function devTrait(raw) {
   const t = String(raw ?? '').toLowerCase().trim();
@@ -137,10 +144,13 @@ export function devText(raw, size = 14, style = {}) {
   return d ? div({ fontSize: size, color: d.color, ...style }, d.label) : null;
 }
 
-/** Dev trait as a charcoal tag, for use on team colour. */
+const TAG = { 'X-Factor': ['#F0564A', '#8E1510', '#FFFFFF'], Superstar: ['#FFDF7E', '#D0921A', BG], Star: ['#F4F7FA', '#98A3B2', BG] };
+/** Dev trait as a lit tag, for use on team colour. */
 export function devTag(raw) {
   const d = devTrait(raw);
-  return d ? div({ background: BG, color: d.color, fontSize: 15, padding: '5px 11px' }, d.label) : null;
+  if (!d) return null;
+  const [a, b, color] = TAG[d.label];
+  return div({ fontSize: 15, color, padding: '6px 12px', background: `linear-gradient(135deg,${a},${b})`, borderTop: '1px solid rgba(255,255,255,0.65)', boxShadow: `0 0 16px ${a}99` }, d.label);
 }
 
 export const img = (src, width, height = width, style = {}) =>
@@ -154,23 +164,19 @@ export function cutout(photo, name, size, look) {
 
 /** Small square photo on the team colour, for lists. */
 export const tile = (photo, name, size, look) =>
-  div({ width: size, height: size, background: look.field, overflow: 'hidden', flexShrink: 0 }, [cutout(photo, name, size, look)]);
+  div({ width: size, height: size, background: `linear-gradient(160deg,${look.bright},${look.field} 45%,rgba(0,0,0,0.55)),linear-gradient(0deg,${look.field},${look.field})`, overflow: 'hidden', flexShrink: 0 }, [cutout(photo, name, size, look)]);
+
+/** A lit bar set into the card. */
+export const bar = (pct, height, color, style = {}) => div({ flex: 1, height, background: 'rgba(0,0,0,0.5)', borderBottom: '1px solid rgba(255,255,255,0.13)', ...style }, [
+  div({ width: `${pct}%`, height: height - 1, background: `linear-gradient(180deg,rgba(255,255,255,0.4),rgba(255,255,255,0) 55%),linear-gradient(90deg,${color}99,${color})`, boxShadow: `0 0 9px ${color}88` }, []),
+]);
 
 /** Rating with its bar. For a range, `at` places the bar's end. */
 export function meter(title, value, width, color, at = value) {
   const pct = Math.max(3, Math.min(100, ((Number(at) - 30) / 69) * 100));
   return div({ width, alignItems: 'center', height: 31 }, [
     div({ width: at === value ? 108 : 126, fontSize: 15, color: QUIET }, title),
-    div({ flex: 1, height: 6, background: TRACK }, [div({ width: `${pct}%`, height: 6, background: color }, [])]),
+    bar(pct, 9, color),
     div({ width: at === value ? 38 : 64, justifyContent: 'flex-end', fontSize: 18, color: INK }, String(value)),
   ]);
-}
-
-// --- render ----------------------------------------------------------------
-
-/** Renders the children on charcoal. The height follows the content. */
-export async function renderWide(children, width = WIDE) {
-  const tree = div({ width, background: BG, flexDirection: 'column', fontFamily: 'Sans', color: INK }, children);
-  const svg = await satori(tree, { width, fonts: loadFonts() });
-  return new Resvg(svg, { fitTo: { mode: 'width', value: width * 2 } }).render().asPng();
 }

@@ -559,7 +559,7 @@ export async function approvalPost(trade, players, { owners = [] } = {}, draw = 
       content: [tags.join(" "), `-# [View in XCFL Vault](<${VAULT_URL}/trade-committee>)`].filter(Boolean).join("\n"),
       embeds: [],
       components: [],
-      files: [new AttachmentBuilder(png, { name: "trade-approved.png", description: alt.slice(0, 1000) })],
+      files: [new AttachmentBuilder(png, { name: "trade-approved.jpg", description: alt.slice(0, 1000) })],
     };
   } catch (err) {
     console.error(`[TRADE VOTE] trade graphic failed, posting text: ${err.message}`);

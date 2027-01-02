@@ -5,12 +5,15 @@ process.env.BASE44_APP_ID ??= "test";
 
 const { buildBracket, describeBracket } = await import("./playoffBracket.js");
 const { renderBracketCard } = await import("./bracketCard.js");
-const { renderTradeBlockPoster, renderTradeBlockBoard, blockPlayers } = await import("./tradeBlockCard.js");
+const { renderTradeBlockPoster, renderTradeBlockBoard, blockPlayers, posterButtons, boardButtons } = await import("./tradeBlockCard.js");
 const { dueListings, blockMessage } = await import("./tradeBlockWatcher.js");
 const { withoutRatings, gateOf } = await import("./draftProspects.js");
 const { renderProspectCard, prospectTree, photoUrl } = await import("./prospectCard.js");
 const { attrDisplay } = await import("./prospectGateDisplay.js");
-const isPng = (b) => b.subarray(1, 4).toString() === "PNG";
+const { TEAMS } = await import("./teamLogos.js");
+const { colorLook } = await import("./wideCard.js");
+const { lit, whiteOn, playerFoil, SILVER, GOLD } = await import("./stage.js");
+const isImage = (b) => b[0] === 0xff && b[1] === 0xd8;
 
 // --- bracket ---
 const seeds = { MIA: 1, HOU: 2, LV: 3, BAL: 4, NYJ: 5, IND: 6, KC: 7, TB: 1, CHI: 2, DAL: 3, SEA: 4, DET: 5, ATL: 6, NO: 7 };
@@ -30,7 +33,7 @@ test("before the playoffs the bracket is a projection with a bye and three games
   assert.deepEqual(afc.wild.map(abbrs), [["NYJ", "BAL"], ["IND", "LV"], ["KC", "HOU"]]);
   assert.deepEqual(nfc.div.map(abbrs), [[null, "TB"], [null, null]]);
   assert.equal(b.champion, null);
-  assert.ok(isPng(await renderBracketCard(b)));
+  assert.ok(isImage(await renderBracketCard(b)));
 });
 
 test("two teams sharing a seed partway through a week falls back to records", () => {
@@ -63,7 +66,7 @@ test("a finished bracket follows the real games to a champion, whoever is listed
     assert.equal(b.champion.abbr, "MIA");
     assert.deepEqual([b.final.away.abbr, b.final.as, b.final.home.abbr, b.final.hs], ["MIA", 35, "DAL", 29]);
     assert.match(describeBracket(b), /Dolphins won the Super Bowl 35-29/);
-    assert.ok(isPng(await renderBracketCard(b)));
+    assert.ok(isImage(await renderBracketCard(b)));
   }
 });
 
@@ -89,9 +92,42 @@ test("trade block graphics draw with players, picks only, and the whole league",
   const pick = { entry_type: "pick", pick_label: "Future R1", pick_notes: "", team_name: "Dallas Cowboys" };
   const many = Array.from({ length: 20 }, (_, i) => entry(`Player ${i}`, 99 - i, 10));
   assert.equal(blockPlayers([...many, many[0], pick]).length, 20);
-  assert.ok(isPng(await renderTradeBlockPoster({ team: "Dallas Cowboys", entries: [...many, pick], star: many[3] })));
-  assert.ok(isPng(await renderTradeBlockPoster({ team: "Dallas Cowboys", entries: [pick] })));
-  assert.ok(isPng(await renderTradeBlockBoard([...many, pick])));
+  assert.ok(isImage(await renderTradeBlockPoster({ team: "Dallas Cowboys", entries: [...many, pick], star: many[3] })));
+  assert.ok(isImage(await renderTradeBlockPoster({ team: "Dallas Cowboys", entries: [pick] })));
+  assert.ok(isImage(await renderTradeBlockBoard([...many, pick])));
+});
+
+test("every pictured player has a button to their own page, in the picture's order", () => {
+  const read = (rows) => rows.map((r) => r.toJSON().components.map((c) => [c.label, c.url]));
+  const many = Array.from({ length: 20 }, (_, i) => entry(`Player ${i}`, 99 - i, 10));
+  const few = read(posterButtons(many.slice(0, 9), many[3]));
+  assert.deepEqual(few.map((r) => r.length), [1, 2, 2, 2, 2]);
+  assert.match(few[0][0][1], /\/players\/Player%203\?pos=WR$/);
+  assert.deepEqual(few.slice(1).flat().map(([l]) => l), [0, 1, 2, 4, 5, 6, 7, 8].map((i) => `Player ${i} · ${99 - i}`));
+  // Discord refuses a message with more than five rows, or five buttons in one.
+  for (const rows of [read(posterButtons(many)), read(boardButtons(many))]) {
+    assert.ok(rows.length <= 5 && rows.every((r) => r.length >= 1 && r.length <= 5));
+  }
+  assert.equal(read(posterButtons(many)).flat().length, 13);
+  assert.equal(read(boardButtons(many)).flat().length, 16);
+  const odd = read(posterButtons([entry("x".repeat(200), null, 10, { player_position: null })]))[0][0];
+  assert.ok(odd[0].length <= 80 && !odd[1].includes("?pos"));
+  assert.deepEqual(posterButtons([{ entry_type: "pick", pick_label: "Future R1", team_name: "Dallas Cowboys" }]), []);
+});
+
+test("white words stay readable on every team's wall", async () => {
+  for (const t of Object.values(TEAMS)) assert.ok(whiteOn(lit({ ...colorLook(t.color) }).wall) >= 3, t.name);
+});
+
+test("foil follows the dev trait, and prospects never get one", async () => {
+  assert.equal(playerFoil("Superstar"), GOLD);
+  assert.equal(playerFoil("Star"), SILVER);
+  const four = ["X-Factor", "2", 1, "Normal"].map(playerFoil);
+  assert.equal(new Set(four).size, 4);
+  assert.equal(playerFoil(null), four[3]);
+  const p = { player_fullName: "Sam Test", player_position: "WR", draft_class_season: 90 };
+  const plain = await renderProspectCard(p, 0);
+  assert.ok(plain.equals(await renderProspectCard({ ...p, player_devTrait: "X-Factor", dev_trait_potential: "X-Factor" }, 0)));
 });
 
 // --- prospects ---
@@ -126,7 +162,7 @@ test("the prospect card prints only what each gate allows, even if the row holds
     for (const t of ["Deep Threat", "70 rec"]) assert.equal(w(t), gate >= 2, `${t} at ${gate}`);
     for (const t of ["A", "#4", "Round 1", "Low", "Fast", "Drops"]) assert.equal(w(t), gate >= 3, `${t} at ${gate}`);
     for (const t of ["91", "82", "X-Factor"]) assert.equal(w(t), false, `${t} at ${gate}`);
-    assert.ok(isPng(await renderProspectCard(p, gate)));
+    assert.ok(isImage(await renderProspectCard(p, gate)));
   }
   assert.ok((await printed({ ...p, ratings_unavailable: true }, 2)).includes("Rating ranges are on the Vault."));
 });

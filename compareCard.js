@@ -4,31 +4,31 @@
 import { fmtMoney, comparableRatings } from './embeds.js';
 import { splitName } from './playerCard.js';
 import {
-  div, WIDE, INNER, PAD, INK, QUIET, DIM, LINE, TRACK, teamLook, loadFaces, devTag, cutout, wide, fitWide, renderWide,
+  div, WIDE, INNER, PAD, INK, QUIET, DIM, LINE, teamLook, loadFaces, devTag, bar, wide, fitWide,
 } from './wideCard.js';
+import { renderStage, wallScene, wallFront, standIn, playerFoil, RAISED, SHADED } from './stage.js';
 
 const HALF = WIDE / 2;
 const MID = 160;
 const ARM = (INNER - MID) / 2;
-const PHOTO = 230;
+const PHOTO = 292, HERO = 372;
 const has = (v) => v != null && v !== '';
 
-function corner(p, look, photo, left) {
+function corner(p, look, left) {
   const [first, last] = splitName(p.player_fullName);
   const name = last.toUpperCase();
-  const inside = left ? { right: 0 } : { left: 0 }, outside = left ? { left: PAD } : { right: PAD };
+  const outside = left ? { left: PAD } : { right: PAD };
   const align = left ? 'flex-start' : 'flex-end';
-  return div({ width: HALF, height: 352, background: look.field, color: look.on, position: 'relative', overflow: 'hidden' }, [
-    div({ position: 'absolute', bottom: 112, ...inside }, [cutout(photo, p.player_fullName, PHOTO, look)]),
+  return div({ width: HALF, height: HERO, color: '#FFFFFF', position: 'relative' }, [
     div({ position: 'absolute', top: PAD, flexDirection: 'column', alignItems: align, ...outside }, [
-      wide(has(p.player_ovr) ? p.player_ovr : '—', 78),
-      div({ fontSize: 17, marginTop: 8, marginBottom: 12 }, 'Overall'),
+      wide(has(p.player_ovr) ? p.player_ovr : '—', 78, RAISED),
+      div({ fontSize: 17, marginTop: 8, marginBottom: 12, ...SHADED }, 'Overall'),
       devTag(p.player_devTrait),
     ].filter(Boolean)),
-    div({ position: 'absolute', left: 0, bottom: 0, width: HALF, height: 112, background: look.field, borderTop: `2px solid ${look.ghost}`, flexDirection: 'column', justifyContent: 'center', alignItems: align, padding: `0 ${PAD}px` }, [
-      first ? div({ fontSize: 18, marginBottom: 3 }, first) : null,
-      wide(name, fitWide(name, HALF - PAD * 2, 36)),
-      div({ fontSize: 16, marginTop: 7 }, `${p.player_position ?? '?'}  ·  ${look.nick}`),
+    div({ position: 'absolute', left: 0, bottom: 0, width: HALF, height: 116, flexDirection: 'column', justifyContent: 'center', alignItems: align, padding: `0 ${PAD}px` }, [
+      first ? div({ fontSize: 18, marginBottom: 3, ...SHADED }, first) : null,
+      wide(name, fitWide(name, HALF - PAD * 2, 38), RAISED),
+      div({ fontSize: 16, marginTop: 8, ...SHADED }, `${p.player_position ?? '?'}  ·  ${look.nick}`),
     ].filter(Boolean)),
   ]);
 }
@@ -47,9 +47,8 @@ function ratingRow(title, a, b, lookA, lookB) {
     const best = has(value) && (!has(other) || Number(value) >= Number(other));
     const pct = has(value) ? Math.max(3, Math.min(100, ((Number(value) - 30) / 69) * 100)) : 0;
     const number = div({ width: 48, justifyContent: left ? 'flex-end' : 'flex-start', fontSize: 20, color: best ? INK : DIM }, has(value) ? String(value) : '—');
-    const bar = div({ width: ARM - 48, height: 8, background: TRACK, justifyContent: left ? 'flex-end' : 'flex-start' },
-      [div({ width: `${pct}%`, height: 8, background: best ? look.bright : '#4A4950' }, [])]);
-    return div({ width: ARM, alignItems: 'center' }, left ? [bar, number] : [number, bar]);
+    const line = bar(pct, 10, best ? look.bright : '#5A5961', { justifyContent: left ? 'flex-end' : 'flex-start' });
+    return div({ width: ARM, alignItems: 'center' }, left ? [line, number] : [number, line]);
   };
   return row(arm(a, b, lookA, true), title, arm(b, a, lookB, false));
 }
@@ -60,7 +59,7 @@ const cap = (p) => (has(p.player_capHit) ? fmtMoney(p.player_capHit) : null);
 /**
  * @param {object} a, b  Player rows
  * @param {object} opts  { teamA, teamB } roster rows (may be null), { values: { a, b } } trade values
- * @returns {Promise<Buffer>} PNG
+ * @returns {Promise<Buffer>} JPEG
  */
 export async function renderCompareCard(a, b, { teamA = null, teamB = null, values = {} } = {}) {
   const [lookA, lookB, [faceA, faceB]] = await Promise.all([
@@ -68,8 +67,9 @@ export async function renderCompareCard(a, b, { teamA = null, teamB = null, valu
     teamLook(teamB?.team_name ?? b.team_name ?? ''),
     loadFaces([a, b]),
   ]);
-  return renderWide([
-    div({}, [corner(a, lookA, faceA, true), corner(b, lookB, faceB, false)]),
+  const foils = [a, b].map((p) => playerFoil(p.player_devTrait));
+  return renderStage([
+    div({}, [corner(a, lookA, true), corner(b, lookB, false)]),
     div({ flexDirection: 'column', padding: `14px ${PAD}px 18px` }, [
       factRow('Age', a.player_age, b.player_age, true),
       factRow('Contract', term(a), term(b)),
@@ -77,5 +77,10 @@ export async function renderCompareCard(a, b, { teamA = null, teamB = null, valu
       has(values.a) || has(values.b) ? factRow('Trade value', values.a, values.b) : null,
       ...comparableRatings(a, b).map(([title, key]) => ratingRow(title, a[key], b[key], lookA, lookB)),
     ].filter(Boolean)),
-  ]);
+  ], {
+    floor: HERO - 3,
+    scene: wallScene({ height: HERO, areas: [{ look: lookA, foil: foils[0], from: 0, to: HALF, light: 250 }, { look: lookB, foil: foils[1], from: HALF, to: WIDE, light: 550 }] }),
+    front: wallFront({ height: HERO, foils, foot: 0.82, seam: `M${HALF} -10V${HERO + 10}` }),
+    figures: [standIn(faceA, lookA, foils[0], { x: 108, y: 52, size: PHOTO, fade: 0.3 }), standIn(faceB, lookB, foils[1], { x: 400, y: 52, size: PHOTO, side: -1, fade: 0.3 })],
+  });
 }

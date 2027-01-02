@@ -11,7 +11,7 @@ import { AttachmentBuilder } from "discord.js";
 import { getTradeBlock, getLeagueMembers, memberDisplayName } from "./vault.js";
 import { isRateLimited } from "./base44Pacer.js";
 import { playerUrl, routeUrl, ROUTES } from "./embeds.js";
-import { renderTradeBlockPoster, blockPlayers } from "./tradeBlockCard.js";
+import { renderTradeBlockPoster, blockPlayers, posterButtons } from "./tradeBlockCard.js";
 import { devTrait } from "./wideCard.js";
 
 const CHANNEL_ID = process.env.TRADE_BLOCK_CHANNEL_ID;
@@ -53,11 +53,11 @@ async function tick(client) {
     .filter((m) => m.author.id === client.user.id && Date.now() - m.createdTimestamp < REPEAT_MS)
     .map((m) => m.content);
   for (const due of dueListings(entries, posted)) {
-    const message = { content: blockMessage(due), allowedMentions: { parse: [] } };
+    const message = { content: blockMessage(due), components: posterButtons(due.entries, due.stars[0]), allowedMentions: { parse: [] } };
     try {
       const owner = (await getLeagueMembers()).find((m) => m.team_name === due.team);
       const png = await renderTradeBlockPoster({ ...due, owner: owner ? memberDisplayName(owner) : null, star: due.stars[0] });
-      message.files = [new AttachmentBuilder(png, { name: "trade-block.png", description: `${due.team} trade block: ${due.stars.map((e) => `${e.player_fullName}, ${e.player_position} ${e.player_ovr}`).join("; ")}`.slice(0, 1000) })];
+      message.files = [new AttachmentBuilder(png, { name: "trade-block.jpg", description: `${due.team} trade block: ${due.stars.map((e) => `${e.player_fullName}, ${e.player_position} ${e.player_ovr}`).join("; ")}`.slice(0, 1000) })];
     } catch (err) {
       console.error(`[BLOCK] poster failed, posting text: ${err.message}`);
     }

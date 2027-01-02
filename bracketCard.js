@@ -4,12 +4,13 @@
 
 import { TEAMS } from './teamLogos.js';
 import {
-  div, PAD, PANEL, QUIET, DIM, SHIELD, teamLook, img, wide, fitWide, quiet, heading, renderWide,
+  div, PAD, QUIET, SHIELD, teamLook, img, wide, fitWide, quiet, heading,
 } from './wideCard.js';
+import { renderStage, lit, frame, shards, SILVER, GOLD, RAISED, GLASS } from './stage.js';
 import { loadLogoDataUri } from './cardKit.js';
 
 const WIDTH = 1320, COL = 156, GAP = 30, ROW = 46, BOX = ROW * 2 + 2, PITCH = 128;
-const LINE_COLOR = '#55545B';
+const LINE_COLOR = 'rgba(190,205,235,0.4)', FADED = '#8C8A88';
 const H = PITCH * 4 - (PITCH - BOX);
 const MID = H / 2;
 const colX = (i) => i * (COL + GAP);
@@ -28,15 +29,45 @@ function join(x, y1, y2, dir) {
   ];
 }
 
+/** Dark foil, red on the AFC side and blue on the NFC side. Confetti once there is a champion. */
+const backdrop = (champ) => (W, h) => {
+  const cx = W / 2;
+  let confetti = '';
+  if (champ) {
+    let s = 5;
+    const next = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    const colors = [champ.field, champ.second ?? '#FFFFFF', '#F4F3EE', '#F2C94C'];
+    for (let i = 0; i < 95; i++) {
+      const a = next() * 6.283, d = 60 + next() * 190, x = cx + Math.cos(a) * d, v = 235 + Math.sin(a) * d * 0.62;
+      const bit = `<rect x="${x}" y="${v}" width="${3 + next() * 5}" height="${5 + next() * 6}" fill="${colors[i % 4]}" opacity="${0.35 + next() * 0.6}" transform="rotate(${next() * 180} ${x} ${v})"/>`;
+      // Keep it off the round names, the champion's name and the games.
+      if (v < 340 && Math.abs(v - 136) > 16 && !(v > 280 && Math.abs(x - cx) < 100)) confetti += bit;
+    }
+  }
+  return `<defs><radialGradient id="afc" cx="0" cy=".45" r=".62"><stop offset="0" stop-color="#8F1626" stop-opacity=".62"/><stop offset="1" stop-color="#8F1626" stop-opacity="0"/></radialGradient><radialGradient id="nfc" cx="1" cy=".45" r=".62"><stop offset="0" stop-color="#123F92" stop-opacity=".75"/><stop offset="1" stop-color="#123F92" stop-opacity="0"/></radialGradient><linearGradient id="night" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#12141D"/><stop offset="1" stop-color="#07080B"/></linearGradient></defs>
+    ${['night', 'afc', 'nfc'].map((id) => `<rect width="${W}" height="${h}" fill="url(#${id})"/>`).join('')}
+    ${shards(0, cx, h, ['#FF3B2F', '#B3121C', '#FF8A6B'], 0.5)}${shards(cx, W, h, ['#2F6BFF', '#123F92', '#8FB4FF'], 0.5)}<rect width="${W}" height="${h}" fill="#0A0B10" opacity=".5"/>
+    <ellipse cx="${cx}" cy="245" rx="190" ry="130" fill="${champ ? lit(champ).glow : '#8C97B5'}" opacity="${champ ? 0.42 : 0.2}" filter="url(#wide)"/>
+    ${confetti}`;
+};
+
 export async function renderBracketCard(b) {
   const sides = b.conferences.flatMap((c) => [c.bye, ...[...c.wild, ...c.div, c.title].flatMap((g) => [g.home, g.away]), ...c.hunt]).filter(Boolean);
   const looks = Object.fromEntries(await Promise.all([...new Set(sides.map((s) => s.abbr))].map(async (a) => [a, await teamLook(TEAMS[a].name)])));
   const shield = await loadLogoDataUri(SHIELD).catch(() => null);
 
   function teamRow(side, { score = null, lost = false, note = '', empty = '' }) {
-    if (!side) return div({ height: ROW, width: COL, background: PANEL, alignItems: 'center', padding: '0 12px', color: DIM, fontSize: 15 }, empty);
+    if (!side) return div({ background: GLASS.background, borderTop: '1px solid rgba(255,255,255,0.13)', height: ROW, width: COL, alignItems: 'center', padding: '0 12px', color: FADED, fontSize: 15 }, empty);
     const look = looks[side.abbr];
-    return div({ height: ROW, width: COL, background: lost ? PANEL : look.field, color: lost ? DIM : look.on, alignItems: 'center', padding: '0 9px 0 8px' }, [
+    const champion = b.champion?.abbr === side.abbr;
+    const face = lost
+      ? { background: 'rgba(8,9,14,0.62)', borderTop: '1px solid rgba(255,255,255,0.08)', color: FADED }
+      : {
+        background: `linear-gradient(180deg,rgba(255,255,255,0.24),rgba(255,255,255,0) 48%,rgba(0,0,0,${look.on === '#FFFFFF' ? 0.3 : 0.12})),linear-gradient(0deg,${look.field},${look.field})`,
+        borderTop: '1px solid rgba(255,255,255,0.4)', color: look.on,
+        boxShadow: champion ? `0 0 20px ${look.bright}, 0 7px 14px rgba(0,0,0,0.5)` : '0 7px 14px rgba(0,0,0,0.5)',
+      };
+    return div({ ...face, height: ROW, width: COL, alignItems: 'center', padding: '0 9px 0 8px' }, [
       div({ width: 13, fontSize: 14, justifyContent: 'center' }, String(side.seed ?? '')),
       look.logo ? img(look.logo, 30, 30, { marginLeft: 4, marginRight: 6, opacity: lost ? 0.45 : 1 }) : null,
       wide(side.abbr, 16),
@@ -68,8 +99,8 @@ export async function renderBracketCard(b) {
   const champ = b.champion && looks[b.champion.abbr];
   const center = [
     box(colX(3), MID, b.final),
-    div({ position: 'absolute', left: colX(3) - 10, width: COL + 20, top: MID - BOX / 2 - (champ ? 176 : 132), flexDirection: 'column', alignItems: 'center' }, champ
-      ? [champ.logo ? img(champ.logo, 112) : null, wide(champ.nick.toUpperCase(), fitWide(champ.nick.toUpperCase(), COL + 20, 24), { marginTop: 8 }), quiet('Champions', { marginTop: 7, fontSize: 16 })].filter(Boolean)
+    div({ position: 'absolute', left: colX(3) - 10, width: COL + 20, top: MID - BOX / 2 - (champ ? 188 : 132), flexDirection: 'column', alignItems: 'center' }, champ
+      ? [champ.logo ? img(champ.logo, 124) : null, wide(champ.nick.toUpperCase(), fitWide(champ.nick.toUpperCase(), COL + 20, 24), { marginTop: 8, ...RAISED }), quiet('Champions', { marginTop: 7, fontSize: 17, color: '#FFFFFF' })].filter(Boolean)
       : [shield ? img(shield, 108, 100) : null].filter(Boolean)),
   ];
 
@@ -88,12 +119,12 @@ export async function renderBracketCard(b) {
     b.projected || b.conferences.some((c) => c.div.some((g) => !g.home || !g.away)) ? 'After the wild card, the 1 seed plays the lowest seed left.' : null,
   ].filter(Boolean);
 
-  return renderWide([
-    div({ padding: `${PAD}px ${PAD}px 22px`, flexDirection: 'column' }, [wide('PLAYOFF BRACKET', 46), quiet(when, { fontSize: 19, marginTop: 11 })]),
+  return renderStage([
+    div({ padding: `${PAD}px ${PAD}px 22px`, flexDirection: 'column' }, [wide('PLAYOFF BRACKET', 46, RAISED), quiet(when, { fontSize: 19, marginTop: 11 })]),
     div({ padding: `0 ${PAD}px 12px` }, labels.map((l, i) => div({ width: COL, marginRight: i < 6 ? GAP : 0, justifyContent: 'center', fontSize: 16, color: QUIET }, l))),
     div({ position: 'relative', height: H, width: WIDTH - PAD * 2, marginLeft: PAD }, [...half(b.conferences[0], 1), ...half(b.conferences[1], -1), ...center]),
     b.projected ? div({ padding: `30px ${PAD}px 0`, justifyContent: 'space-between' }, b.conferences.map(hunt)) : null,
     notes.length ? quiet(notes.join('  '), { padding: `20px ${PAD}px 0` }) : null,
     div({ height: PAD + 2 }, []),
-  ].filter(Boolean), WIDTH);
+  ].filter(Boolean), { width: WIDTH, scene: backdrop(champ), front: frame([champ ? GOLD : SILVER]) });
 }

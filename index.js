@@ -79,7 +79,7 @@ import { renderCompareCard } from "./compareCard.js";
 import { renderTeamCard } from "./teamCard.js";
 import { getBracket, describeBracket } from "./playoffBracket.js";
 import { renderBracketCard } from "./bracketCard.js";
-import { renderTradeBlockPoster, renderTradeBlockBoard, blockPlayers } from "./tradeBlockCard.js";
+import { renderTradeBlockPoster, renderTradeBlockBoard, blockPlayers, posterButtons, boardButtons } from "./tradeBlockCard.js";
 import { startTradeBlockWatcher } from "./tradeBlockWatcher.js";
 import {
   standingsEmbed,
@@ -255,7 +255,7 @@ async function renderPlayerView(player, team, view) {
   // any reason, fall back to the text card so /player still answers.
   try {
     const png = await withTimeout(renderPlayerCard(player, team, view, data), 20_000, "Player card");
-    const filename = `player-${player.id}-${view}.png`;
+    const filename = `player-${player.id}-${view}.jpg`;
     console.log(`[PLAYER] rendered "${view}" card for ${player.player_fullName}`);
     return {
       content: `-# [View on XCFL Vault](<${playerUrl(player.player_fullName)}>)`,
@@ -645,7 +645,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         const text = () => ({ embeds: [playoffPictureEmbed(data)] });
         await interaction.editReply(!bracket ? text() : await cardReply(
           () => renderBracketCard(bracket),
-          "playoffs.png",
+          "playoffs.jpg",
           describeBracket(bracket),
           [["Standings on XCFL Vault", routeUrl(ROUTES.standings)]],
           text
@@ -743,7 +743,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         }
 
         const png = await renderProspectCard(prospect, gateOf(prospect));
-        const filename = `prospect-${prospect.id}.png`;
+        const filename = `prospect-${prospect.id}.jpg`;
         // Plain attachment, not an embed image: Discord shrinks embed images,
         // and this card is meant to be seen at full size.
         await interaction.editReply({
@@ -785,7 +785,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         const values = { a: playerTradeValue(p1), b: playerTradeValue(p2) };
         await interaction.editReply(await cardReply(
           () => renderCompareCard(p1, p2, { teamA: team1, teamB: team2, values }),
-          "compare.png",
+          "compare.jpg",
           `${p1.player_fullName} (${p1.player_ovr ?? "?"} OVR) compared with ${p2.player_fullName} (${p2.player_ovr ?? "?"} OVR)`,
           [p1, p2].map((p) => [p.player_fullName, playerUrl(p.player_fullName)]),
           () => compareEmbed(p1, p2, team1, team2, values)
@@ -817,7 +817,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
         // No match: the text reply lists the teams to try.
         await interaction.editReply(!data.found ? teamEmbed(data) : await cardReply(
           () => renderTeamCard(data),
-          "team.png",
+          "team.jpg",
           `${data.teamName} team card`,
           [[`View ${data.teamName} on XCFL Vault`, teamUrl(data.teamName)]],
           () => teamEmbed(data)
@@ -930,15 +930,16 @@ client.on(Events.InteractionCreate, async (interaction) => {
         const named = [...new Set(data.entries.map((e) => e.team_name))];
         const one = team && named.length === 1 ? named[0] : null;
         const owner = one ? (await getLeagueMembers().catch(() => [])).find((m) => m.team_name === one) : null;
-        await interaction.editReply(await cardReply(
+        const reply = await cardReply(
           () => (one
             ? renderTradeBlockPoster({ team: one, owner: owner ? memberDisplayName(owner) : null, entries: data.entries })
             : renderTradeBlockBoard(data.entries)),
-          "trade-block.png",
+          "trade-block.jpg",
           `${one ?? "League"} trade block: ${blockPlayers(data.entries).slice(0, 12).map((e) => `${e.player_fullName} (${e.player_position} ${e.player_ovr})`).join(", ")}`,
           [["See the full trade block", routeUrl(ROUTES.tradeBlock)]],
           text
-        ));
+        );
+        await interaction.editReply({ ...reply, components: one ? posterButtons(data.entries) : boardButtons(data.entries) });
         break;
       }
       case "trades": {
