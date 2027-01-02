@@ -72,22 +72,29 @@ export const fact = (title, value, style = {}) => div({ flexDirection: 'column',
 const luminance = ([r, g, b]) => (0.299 * r + 0.587 * g + 0.114 * b) / 255;
 
 /**
- * Colours and logo for a team name. `field` is the team's own colour for big
+ * Card colours from a team or school colour. `field` is the colour for big
  * areas, `on` the text colour that reads on it, `bright` the version that
- * reads as a bar or line on charcoal. Unknown teams are grey with no logo.
+ * reads as a bar or line on charcoal. Grey when there is no colour.
  */
-export async function teamLook(teamName) {
-  const abbr = abbrFromName(teamName);
-  const info = abbr && TEAMS[abbr] ? getTeam(abbr) : null;
-  const rgb = visibleAccent(parseHex(info?.color) || parseHex('#4A4A52'), 0.2);
-  const light = luminance(rgb) > 0.6;
+export function colorLook(hex) {
+  const rgb = visibleAccent(parseHex(hex) || parseHex('#4A4A52'), 0.2);
+  const light = luminance(rgb) > 0.57;
   return {
-    name: teamName || 'Free Agent',
-    nick: info?.name ?? (teamName || 'Free Agent'),
     field: toHex(rgb),
     on: light ? BG : '#FFFFFF',
     ghost: light ? 'rgba(0,0,0,0.13)' : 'rgba(255,255,255,0.13)',
     bright: toHex(visibleAccent(rgb, 0.5)),
+  };
+}
+
+/** Colours, name and logo for a team name. Unknown teams are grey with no logo. */
+export async function teamLook(teamName) {
+  const abbr = abbrFromName(teamName);
+  const info = abbr && TEAMS[abbr] ? getTeam(abbr) : null;
+  return {
+    name: teamName || 'Free Agent',
+    nick: info?.name ?? (teamName || 'Free Agent'),
+    ...colorLook(info?.color),
     logo: info ? await loadLogoDataUri(info.logoUrl).catch(() => null) : null,
   };
 }
@@ -149,21 +156,21 @@ export function cutout(photo, name, size, look) {
 export const tile = (photo, name, size, look) =>
   div({ width: size, height: size, background: look.field, overflow: 'hidden', flexShrink: 0 }, [cutout(photo, name, size, look)]);
 
-/** Rating with its bar. */
-export function meter(title, value, width, color) {
-  const pct = Math.max(3, Math.min(100, ((Number(value) - 30) / 69) * 100));
+/** Rating with its bar. For a range, `at` places the bar's end. */
+export function meter(title, value, width, color, at = value) {
+  const pct = Math.max(3, Math.min(100, ((Number(at) - 30) / 69) * 100));
   return div({ width, alignItems: 'center', height: 31 }, [
-    div({ width: 108, fontSize: 15, color: QUIET }, title),
+    div({ width: at === value ? 108 : 126, fontSize: 15, color: QUIET }, title),
     div({ flex: 1, height: 6, background: TRACK }, [div({ width: `${pct}%`, height: 6, background: color }, [])]),
-    div({ width: 38, justifyContent: 'flex-end', fontSize: 18, color: INK }, String(value)),
+    div({ width: at === value ? 38 : 64, justifyContent: 'flex-end', fontSize: 18, color: INK }, String(value)),
   ]);
 }
 
 // --- render ----------------------------------------------------------------
 
 /** Renders the children on charcoal. The height follows the content. */
-export async function renderWide(children) {
-  const tree = div({ width: WIDE, background: BG, flexDirection: 'column', fontFamily: 'Sans', color: INK }, children);
-  const svg = await satori(tree, { width: WIDE, fonts: loadFonts() });
-  return new Resvg(svg, { fitTo: { mode: 'width', value: WIDE * 2 } }).render().asPng();
+export async function renderWide(children, width = WIDE) {
+  const tree = div({ width, background: BG, flexDirection: 'column', fontFamily: 'Sans', color: INK }, children);
+  const svg = await satori(tree, { width, fonts: loadFonts() });
+  return new Resvg(svg, { fitTo: { mode: 'width', value: width * 2 } }).render().asPng();
 }

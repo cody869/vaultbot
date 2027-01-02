@@ -1,28 +1,26 @@
-// prospectCard.js — renders the /prospect card (Satori -> PNG via resvg).
+// prospectCard.js — the /prospect card.
 //
-// Matches the Vault app's prospect hero card: a circular portrait medallion
-// sitting on top of a dark panel tinted with the photo's own background
-// colour, the school logo + name, a position pill, class year, letter grade,
-// overall rank, and a height/weight/age/position grid.
+// `p` is a row from draftProspects.js, already limited to what its class's
+// scouting gate reveals. The card checks the gate again and shows, like the
+// site's ProspectPage.jsx:
+//   gate 0   name, school, position, class year
+//   gate 1+  height, weight, age, and rating ranges that narrow with the gate
+//   gate 2+  archetype and college stats
+//   gate 3+  grade, overall rank, projected round, bust risk, strengths and weaknesses
 //
-// CRITICAL CONSTRAINT: a DraftProspect is not a real Madden player yet. Every
-// rating on the entity is the TRUE underlying number and nothing here may
-// ever print one. Ratings appear only as the `lo-hi` ranges from
-// prospectGateDisplay.js's attrDisplay() -- byte-identical to what the app
-// shows for the same ScoutingGate level -- and everything is gated exactly
-// like the app's ProspectPage.jsx on the class's gate level:
-//   gate 0   name, school, position, class year (ratings locked)
-//   gate 1+  height / weight / age, physical + key positional rating ranges
-//            (the ranges narrow as the gate rises: ~20 / 12 / 7 / 4 pts)
-//   gate 3+  letter grade (overall_grade) and overall rank
+// A rating only ever appears as attrDisplay()'s range, and its bar ends at the
+// middle of that range. Row values are the Vault's masked estimates, but don't
+// print or measure one anyway.
 
-import { loadFonts, loadLogoDataUri } from './cardKit.js';
+import { loadLogoDataUri } from './cardKit.js';
+import sharp from 'sharp';
 import { getCollegeLogoUrl, getCollegeColor } from './d1Teams.js';
 import { attrDisplay } from './prospectGateDisplay.js';
+import { routeUrl } from './embeds.js';
+import { splitName } from './playerCard.js';
 import {
-  GREEN, parseHex, toHex, FALLBACK_ACCENT, visibleAccent, renderMedallion, nameBlock, pill, badge, headerRow,
-  pillRow, statCell, section, muted, barRow, barGrid, renderHeroCard, LABEL, div,
-} from './heroCard.js';
+  div, WIDE, PAD, INNER, BG, PANEL, INK, QUIET, LINE, colorLook, img, cutout, oneLine, wide, fitWide, quiet, heading, fact, meter, renderWide,
+} from './wideCard.js';
 
 // Raw Madden positions -> the group the app shows (src/lib/draftShow.js).
 const POSITION_GROUP = {
@@ -83,88 +81,136 @@ const POSITION_KEYS = {
   P: ['kickPower', 'kickAcc'],
 };
 
-const GATE_RANGE = { 1: '~20 pt', 2: '~12 pt', 3: '~7 pt', 4: '~4 pt' };
+const GATE = [
+  { name: 'No Intel' },
+  { name: 'First Look', range: 20 },
+  { name: 'Film Study', range: 12 },
+  { name: 'Advanced Scouting', range: 7 },
+  { name: 'Full Dossier', range: 4 },
+];
+const NEXT = [
+  'Size, age and rating ranges open at First Look.',
+  'Archetype and college stats open at Film Study. Grade and rank open at Advanced Scouting.',
+  'Grade, rank and scouting notes open at Advanced Scouting.',
+];
+const PHOTO = 320;
 
-// The card's accent: the colour sampled from the portrait (so the card
-// matches the photo, as in the app), else the school's colour, else slate.
-function accentFor(p) {
-  return (
-    parseHex(p.headshot_bg) ||
-    (p.college ? parseHex(getCollegeColor(p.college)) : null) ||
-    FALLBACK_ACCENT
-  );
+/** Photos on the Vault are saved as site paths ("/players/vault/x.webp"). */
+export const photoUrl = (src) => (!src ? null : /^https?:/.test(src) ? src : src.startsWith('/') ? routeUrl(src) : null);
+
+/** Cut-out trimmed of empty space, so every prospect stands on the bottom edge. */
+async function loadPhoto(p) {
+  for (const src of [p.headshot_url, p.portrait_url].map(photoUrl).filter(Boolean)) {
+    try {
+      const uri = await loadLogoDataUri(src);
+      const png = await sharp(Buffer.from(uri.split(',')[1], 'base64')).trim()
+        .resize(PHOTO * 2, PHOTO * 2, { fit: 'contain', position: 'south', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
+      return `data:image/png;base64,${png.toString('base64')}`;
+    } catch {
+      /* try the next source */
+    }
+  }
+  return null;
 }
 
-// Bar length and colour come from the midpoint of the DISPLAYED range, never
-// the true rating. (prospectGateDisplay's attrBarWidth() is not safe for this:
-// at gate 3 it returns exactly the true value, so a bar sized from it can be
-// measured to recover the hidden rating.)
-function ratingRow(p, field, gate) {
-  const range = attrDisplay(Number(p[field]), gate, field);
-  const [lo, hi] = range.split('-').map(Number);
-  return barRow(ATTR_LABELS[field] || field, (lo + hi) / 2, range);
+function hero(p, look, photo, logo, { pos, grade, rank, gate }) {
+  const [first, last] = splitName(p.player_fullName);
+  const textW = WIDE - PHOTO - PAD - 16;
+  return div({ height: 340, background: look.field, position: 'relative', overflow: 'hidden', color: look.on }, [
+    logo ? img(logo, 360, 360, { position: 'absolute', right: -70, top: -20, opacity: 0.16 }) : null,
+    div({ position: 'absolute', left: 4, bottom: 0 }, [cutout(photo, p.player_fullName, PHOTO, look)]),
+    div({ position: 'absolute', left: PHOTO + 16, top: 0, width: textW, height: 340, flexDirection: 'column', justifyContent: 'space-between', padding: `${PAD}px 0` }, [
+      div({ alignItems: 'center' }, [
+        logo ? img(logo, 38, 38, { marginRight: 12 }) : null,
+        oneLine([p.college, pos, p.college_year].filter(Boolean).join('  ·  '), textW - 50, { fontSize: 18 }),
+      ].filter(Boolean)),
+      div({ flexDirection: 'column' }, [
+        first ? div({ fontSize: 26, marginBottom: 4 }, first) : null,
+        wide(last.toUpperCase(), fitWide(last.toUpperCase(), textW, 62)),
+      ].filter(Boolean)),
+      div({ alignItems: 'flex-end' }, [
+        ...(grade ? [wide(grade, 76), div({ fontSize: 17, margin: '0 28px 2px 12px' }, 'Grade')] : []),
+        ...(rank ? [wide(`#${rank}`, grade ? 46 : 76), div({ fontSize: 17, marginLeft: 12, marginBottom: 2 }, 'Overall')] : []),
+        ...(!grade && !rank ? [div({ background: BG, color: INK, fontSize: 17, padding: '7px 13px' }, `Scouting: ${GATE[gate].name}`)] : []),
+      ]),
+    ]),
+  ].filter(Boolean));
 }
+
+const section = (title, body, note = null) => div({ flexDirection: 'column', padding: `26px ${PAD}px 0` }, [
+  div({ justifyContent: 'space-between' }, [heading(title), note ? quiet(note) : null].filter(Boolean)),
+  ...[].concat(body),
+]);
+
+function ranges(p, fields, gate, look) {
+  const gap = 28, width = (INNER - gap) / 2, rows = Math.ceil(fields.length / 2);
+  return div({ justifyContent: 'space-between' }, [0, 1].map((c) =>
+    div({ flexDirection: 'column', width }, fields.slice(c * rows, (c + 1) * rows).map((f) => {
+      const range = attrDisplay(Number(p[f]), gate, f);
+      const [lo, hi] = range.split('-').map(Number);
+      return meter(ATTR_LABELS[f] || f, `${lo}–${hi}`, width, look.bright, (lo + hi) / 2);
+    }))));
+}
+
+const points = (title, items) => div({ flexDirection: 'column', width: (INNER - 28) / 2 }, [
+  heading(title),
+  ...items.slice(0, 4).map((t) => div({ borderTop: LINE, padding: '9px 0', fontSize: 16, lineHeight: 1.35 }, String(t))),
+]);
+
+const words = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.trim()) : []);
 
 /**
- * @param {object} p      DraftProspect row
- * @param {number} gate   ScoutingGate.gate_level for the prospect's class (0-4)
+ * @param {object} p     gate-safe prospect row (draftProspects.js)
+ * @param {number} gate  0-4, the class's scouting gate
  * @returns {Promise<Buffer>} PNG
  */
-export async function renderProspectCard(p, gate) {
-  const accent = visibleAccent(accentFor(p));
-  const showPhysical = gate >= 1;
-  const showGrade = gate >= 3 && !!p.overall_grade;
-  const showRank = gate >= 3 && p.overall_rank != null;
+export const renderProspectCard = async (p, gate) => renderWide(await prospectTree(p, gate));
 
-  const portraitSrc = p.headshot_url || p.portrait_url;
-  const [fonts, logo, photo] = await Promise.all([
-    loadFonts(),
-    p.college ? loadLogoDataUri(getCollegeLogoUrl(p.college)).catch(() => null) : Promise.resolve(null),
-    portraitSrc ? loadLogoDataUri(portraitSrc).catch(() => null) : Promise.resolve(null),
-  ]);
-  const medallion = await renderMedallion(photo, toHex(accent), p.player_fullName, fonts);
-
+/** The card's contents before drawing, so tests can read every word on it. */
+export async function prospectTree(p, gate) {
+  gate = [1, 2, 3, 4].includes(Number(gate)) ? Number(gate) : 0;
   const pos = positionGroup(p.player_position);
-  const name = String(p.player_fullName || 'Unknown');
-  const locked = '—';
+  const look = colorLook(p.college ? `#${String(getCollegeColor(p.college)).replace('#', '')}` : null);
+  const logoUrl = p.college ? getCollegeLogoUrl(p.college) : null;
+  const [logo, photo] = await Promise.all([logoUrl ? loadLogoDataUri(logoUrl).catch(() => null) : null, loadPhoto(p)]);
 
-  // Ratings: physical + the position's key ratings, skipping any the row
-  // doesn't carry. Two per line; the card grows to fit.
-  const has = (f) => p[f] != null && Number.isFinite(Number(p[f]));
-  const sections = [
-    { title: 'Physical', fields: PHYSICAL_KEYS.filter(has) },
-    { title: `Key ${pos} Ratings`, fields: (POSITION_KEYS[pos] || []).filter(has) },
-  ].filter((x) => x.fields.length);
-  const rangeNote = gate >= 1 ? `Scouting ranges · ${GATE_RANGE[Math.min(gate, 4)]}` : null;
+  const has = (f) => p[f] != null && Number(p[f]) > 0;
+  const physical = PHYSICAL_KEYS.filter(has), key = (POSITION_KEYS[pos] || []).filter(has);
+  const note = `${GATE[gate].name}: ${GATE[gate].range}-point ranges`;
+  const ratings = gate < 1 ? [section('Ratings', quiet(`Locked. ${NEXT[0]}`))]
+    : p.ratings_unavailable ? [section('Ratings', quiet('Rating ranges are on the Vault.'))]
+      : [
+        physical.length ? section('Physical', ranges(p, physical, gate, look), note) : null,
+        key.length ? section(`Key ${pos} ratings`, ranges(p, key, gate, look), physical.length ? null : note) : null,
+        physical.length || key.length ? null : section('Ratings', quiet('No ratings on file yet.')),
+      ];
 
-  const children = [
-    headerRow(
-      [
-        nameBlock(logo, name),
-        pillRow([
-          pill(pos),
-          p.college_year ? div({ fontSize: 21, color: LABEL }, p.college_year) : null,
-          showGrade ? badge(p.overall_grade, GREEN) : null,
-        ]),
-      ],
-      'Overall Rank',
-      showRank ? `#${p.overall_rank}` : locked,
-      { dim: !showRank }
-    ),
-    div({ marginTop: 34 }, [
-      statCell('Height', showPhysical && p.height ? p.height : locked),
-      statCell('Weight', showPhysical && p.weight ? String(p.weight) : locked, { unit: showPhysical && p.weight ? 'lbs' : null }),
-      statCell('Age', showPhysical && p.age ? String(p.age) : locked),
-      statCell('Position', pos),
-    ]),
-    ...sections.map((sec, i) =>
-      section(
-        sec.title,
-        gate >= 1 ? barGrid(sec.fields.map((f) => ratingRow(p, f, gate))) : muted('Locked — no scouting intel on this class yet'),
-        i === 0 ? rangeNote : null
-      )
-    ),
+  const stats = gate >= 2 && Array.isArray(p.college_stats_by_season) ? p.college_stats_by_season.filter((r) => r?.stat_line).slice(-3) : [];
+  const good = gate >= 3 ? words(p.strengths) : [], bad = gate >= 3 ? words(p.weaknesses) : [];
+  const facts = [
+    fact('Height', gate >= 1 && p.height ? p.height : '—'),
+    fact('Weight', gate >= 1 && p.weight ? `${p.weight} lb` : '—'),
+    fact('Age', gate >= 1 && p.age ? p.age : '—'),
+    fact('Draft class', `Season ${p.draft_class_season ?? '—'}`),
   ];
+  const report = [
+    gate >= 2 && p.archetype ? ['Archetype', p.archetype] : null,
+    gate >= 3 && p.round_projection ? ['Projected', p.round_projection] : null,
+    gate >= 3 && p.bust_risk ? ['Bust risk', p.bust_risk] : null,
+    p.declaration_uncertain ? ['Declaring', 'Not certain yet'] : null,
+  ].filter(Boolean);
 
-  return renderHeroCard({ accent, medallion, children, fonts });
+  return [
+    hero(p, look, photo, logo, { pos, gate, grade: gate >= 3 ? p.overall_grade : null, rank: gate >= 3 ? p.overall_rank : null }),
+    div({ background: PANEL, padding: `18px ${PAD}px` }, facts),
+    report.length ? section('Scouting report', report.map(([k, v]) => div({ borderTop: LINE, padding: '9px 0', fontSize: 17 }, [
+      div({ width: 150, flexShrink: 0, color: QUIET, fontSize: 16 }, k), div({ flex: 1 }, String(v))]))) : null,
+    ...ratings.filter(Boolean),
+    stats.length ? section('College stats', stats.map((r) => div({ borderTop: LINE, padding: '9px 0', fontSize: 16 }, [
+      div({ width: 150, flexShrink: 0, color: QUIET }, r.season_number != null ? `Season ${r.season_number}` : r.college_year || 'College'),
+      div({ flex: 1 }, String(r.stat_line))]))) : null,
+    good.length || bad.length ? div({ justifyContent: 'space-between', padding: `26px ${PAD}px 0` }, [points('Strengths', good), points('Weaknesses', bad)]) : null,
+    gate >= 1 && NEXT[gate] ? quiet(NEXT[gate], { padding: `20px ${PAD}px 0`, fontSize: 14 }) : null,
+    div({ height: PAD }, []),
+  ].filter(Boolean);
 }

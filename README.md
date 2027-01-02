@@ -107,6 +107,8 @@ environment variables (in Railway's Variables tab):
 
 | Variable | Meaning | Default |
 |---|---|---|
+| `TRADE_BLOCK_CHANNEL_ID` | Channel for a poster when an owner puts a star (90+ or X-Factor) on the trade block. | (off) |
+| `TRADE_BLOCK_MIN_OVR` | Overall that counts as a star for those posters. | `90` |
 | `AUTOPOST_CHANNEL_ID` | Channel to post into. **Setting this enables auto-posting.** | (off) |
 | `AUTOPOST_DAY` | Day(s) of week, 0=Sun … 6=Sat. One (`1`), a list (`0,1,2,3,4,5,6`), or `*` for every day | `1` (Mon) |
 | `AUTOPOST_HOUR` | Hour 0–23 | `12` |

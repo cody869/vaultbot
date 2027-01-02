@@ -34,13 +34,13 @@ const RACE_FROM_WEEK = 13; // division leaders before this, seed race from it
 export const weekLabel = (w) => ROUND[w] || `Week ${w}`;
 const nextWeekOf = (w) => (w === 21 ? 23 : w + 1); // no Pro Bowl digest matchup
 
-const abbr = (name) => {
+export const abbr = (name) => {
   const a = normalizeAbbr(abbrFromName(name || ''));
   return TEAMS[a] ? a : null;
 };
-const isPlayed = (g) => [2, 3, 4].includes(Number(g.status)) || (g.user1_score || 0) + (g.user2_score || 0) > 0;
+export const isPlayed = (g) => [2, 3, 4].includes(Number(g.status)) || (g.user1_score || 0) + (g.user2_score || 0) > 0;
 // Game status: 3 = home won, 2 = away won, 4 = tie (see vault.js isPlayedGame).
-function winner(g) {
+export function winner(g) {
   const s = Number(g.status), hs = g.user1_score || 0, as = g.user2_score || 0;
   if (s === 3) return 'home';
   if (s === 2) return 'away';
@@ -72,7 +72,7 @@ async function safe(label, fn, fallback) {
 
 // --- standings from Game results (regular season only) ------------------------
 
-function records(games, uptoWeek) {
+export function records(games, uptoWeek) {
   const rec = {};
   for (const a of Object.keys(TEAMS)) rec[a] = { abbr: a, w: 0, l: 0, t: 0, pf: 0, pa: 0 };
   for (const g of games) {
@@ -90,7 +90,7 @@ const pts = (r) => 2 * r.w + r.t;
 const byRecord = (a, b) => pts(b) - pts(a) || (b.pf - b.pa) - (a.pf - a.pa) || b.pf - a.pf;
 
 // Madden's own seeds (TeamStat.seed), by abbreviation; empty if not set yet.
-async function maddenSeeds(season) {
+export async function maddenSeeds(season) {
   const pic = await getPlayoffPicture(season);
   const seeds = {};
   for (const c of pic.conferences || []) {
@@ -129,8 +129,8 @@ function racePicture(rec, seeds, status) {
     conferences: ['AFC', 'NFC'].map((conf) => {
       const teams = Object.values(rec).filter((r) => TEAMS[r.abbr].conf === conf);
       let seeded = teams.filter((r) => seeds[r.abbr]).sort((a, b) => seeds[a.abbr] - seeds[b.abbr]);
-      if (seeded.length !== 7) {
-        // No Madden seeds yet: division leaders 1-4 by record, then the best three others.
+      if (seeded.length !== 7 || new Set(seeded.map((r) => seeds[r.abbr])).size !== 7) {
+        // No Madden seeds yet, or two teams share one partway through a week: division leaders 1-4 by record, then the best three others.
         const leaders = ['East', 'North', 'South', 'West']
           .map((d) => teams.filter((r) => TEAMS[r.abbr].div === d).sort(byRecord)[0]).sort(byRecord);
         const rest = teams.filter((r) => !leaders.includes(r)).sort(byRecord).slice(0, 3);

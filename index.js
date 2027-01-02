@@ -59,6 +59,7 @@ import {
   getMemberByDiscordId,
   getMemberByIdOrUsername,
   memberDisplayName,
+  getLeagueMembers,
   suggestMembers,
   playerTradeValue,
   warmPlayerCache,
@@ -69,13 +70,17 @@ import {
   suggestDraftSeasons,
   getProspectById,
   findProspect,
-  getGateLevel,
+  gateOf,
   warmProspectCache,
 } from "./draftProspects.js";
 import { renderProspectCard } from "./prospectCard.js";
 import { renderPlayerCard } from "./playerCard.js";
 import { renderCompareCard } from "./compareCard.js";
 import { renderTeamCard } from "./teamCard.js";
+import { getBracket, describeBracket } from "./playoffBracket.js";
+import { renderBracketCard } from "./bracketCard.js";
+import { renderTradeBlockPoster, renderTradeBlockBoard, blockPlayers } from "./tradeBlockCard.js";
+import { startTradeBlockWatcher } from "./tradeBlockWatcher.js";
 import {
   standingsEmbed,
   playoffPictureEmbed,
@@ -87,6 +92,8 @@ import {
   playerEmbed,
   playerUrl,
   teamUrl,
+  routeUrl,
+  ROUTES,
   playerViewRow,
   playerChoicesEmbed,
   scoresEmbed,
@@ -184,6 +191,9 @@ client.once(Events.ClientReady, async (c) => {
   // Posts signature X-Factor/Superstar ability changes (gained/lost/ranked
   // up) to ABILITY_CHANGES_CHANNEL_ID, one message per player. No-ops if unset.
   setTimeout(() => startAbilityWatcher(c), 22_000);
+  // Posts a poster when an owner puts a star on the trade block. No-ops if
+  // TRADE_BLOCK_CHANNEL_ID is unset.
+  startTradeBlockWatcher(c);
   // Keeps the EA tokens alive (the refresh chain dies after ~10 days idle)
   // and, if EA_AUTO_EXPORT=true, exports when the league actually changes.
   startEAWatcher();
@@ -628,7 +638,18 @@ client.on(Events.InteractionCreate, async (interaction) => {
       case "playoffs": {
         const season = interaction.options.getInteger("season") ?? undefined;
         const data = await getPlayoffPicture(season);
-        await interaction.editReply({ embeds: [playoffPictureEmbed(data)] });
+        const bracket = await getBracket(data.season ?? season).catch((err) => {
+          console.error(`[PLAYOFFS] bracket failed: ${err.message}`);
+          return null;
+        });
+        const text = () => ({ embeds: [playoffPictureEmbed(data)] });
+        await interaction.editReply(!bracket ? text() : await cardReply(
+          () => renderBracketCard(bracket),
+          "playoffs.png",
+          describeBracket(bracket),
+          [["Standings on XCFL Vault", routeUrl(ROUTES.standings)]],
+          text
+        ));
         break;
       }
       case "leaders": {
@@ -721,12 +742,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
           prospect = matches[0];
         }
 
-        const gate = await withTimeout(
-          getGateLevel(prospect.draft_class_season),
-          15_000,
-          "Scouting gate lookup"
-        );
-        const png = await renderProspectCard(prospect, gate);
+        const png = await renderProspectCard(prospect, gateOf(prospect));
         const filename = `prospect-${prospect.id}.png`;
         // Plain attachment, not an embed image: Discord shrinks embed images,
         // and this card is meant to be seen at full size.
@@ -905,7 +921,24 @@ client.on(Events.InteractionCreate, async (interaction) => {
           break;
         }
         // tradeBlockEmbed returns a full message payload (markdown content).
-        await interaction.editReply(tradeBlockEmbed({ ...data, ownTeam }));
+        const text = () => tradeBlockEmbed({ ...data, ownTeam });
+        if (!data.entries.length) {
+          await interaction.editReply(text());
+          break;
+        }
+        // A typed name can be a nickname, or match more than one team.
+        const named = [...new Set(data.entries.map((e) => e.team_name))];
+        const one = team && named.length === 1 ? named[0] : null;
+        const owner = one ? (await getLeagueMembers().catch(() => [])).find((m) => m.team_name === one) : null;
+        await interaction.editReply(await cardReply(
+          () => (one
+            ? renderTradeBlockPoster({ team: one, owner: owner ? memberDisplayName(owner) : null, entries: data.entries })
+            : renderTradeBlockBoard(data.entries)),
+          "trade-block.png",
+          `${one ?? "League"} trade block: ${blockPlayers(data.entries).slice(0, 12).map((e) => `${e.player_fullName} (${e.player_position} ${e.player_ovr})`).join(", ")}`,
+          [["See the full trade block", routeUrl(ROUTES.tradeBlock)]],
+          text
+        ));
         break;
       }
       case "trades": {

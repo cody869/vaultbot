@@ -651,7 +651,7 @@ export async function getTradeBlock(team) {
     filtered = filtered.map((e) => {
       if (e.entry_type === "pick") return e;
       const p = byId.get(e.player_id) || lookupPlayerForTrade(byName, e.player_fullName, e.team_name);
-      return p ? { ...e, player_age: p.player_age ?? null, player_devTrait: p.player_devTrait ?? null } : e;
+      return p ? { ...e, player_age: p.player_age ?? null, player_devTrait: p.player_devTrait ?? null, portraitId: p.portraitId ?? null } : e;
     });
   } catch (err) {
     console.error("[TRADEBLOCK] player lookup failed:", err.message);
@@ -1543,6 +1543,17 @@ export async function invokeFunction(name, data = {}) {
   } finally {
     for (const entity of FUNCTION_WRITES[name] || []) changes.forget(entity);
   }
+}
+
+// Draft prospects as members see them: the Vault applies each class's scouting
+// gate and masks the ratings. Read again only when a prospect or a gate changes.
+export async function getScoutBoard() {
+  const gates = await list("ScoutingGate", {}, { limit: 500 });
+  return changes.read("DraftProspect", JSON.stringify(["scoutBoard", gates]), async () => {
+    const res = await invokeFunction("scoutBoard");
+    if (!Array.isArray(res?.rows)) throw new Error(res?.error || "Unexpected scouting response");
+    return res.rows;
+  });
 }
 
 async function sendInvoke(name, data) {
